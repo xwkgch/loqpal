@@ -1,0 +1,14 @@
+/target/
+/dist/
+*.tmp
+*.log
+*.webm
+*.png
+apikey
+.env
+!/tests/qml/frames/ok/*.png
+!docs/images/*.png
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/

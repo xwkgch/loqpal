@@ -1,0 +1,14 @@
+[Unit]
+Description=loqpal translation proxy
+After=loqpal-server.service
+BindsTo=loqpal-server.service
+PartOf=loqpal-server.service
+StartLimitIntervalSec=90
+StartLimitBurst=3
+
+[Service]
+Type=exec
+UMask=0077
+ExecStart=%h/.local/bin/loqpal launch-mt
+Restart=on-failure
+RestartSec=5

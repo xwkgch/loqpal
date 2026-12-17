@@ -1,0 +1,949 @@
+{
+  "schema": 1,
+  "actions": {
+    "东张西望": {
+      "source": "东张西望.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        192,
+        440
+      ]
+    },
+    "元气挥手": {
+      "source": "元气挥手.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        196,
+        433
+      ]
+    },
+    "原地小憩沉眠": {
+      "source": "原地小憩沉眠.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        210,
+        455
+      ]
+    },
+    "害羞惊讶": {
+      "source": "害羞惊讶.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        202,
+        430
+      ]
+    },
+    "工作状态-原地踱步张望": {
+      "source": "工作状态-原地踱步张望.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        203,
+        428
+      ]
+    },
+    "工作状态-垂头叹气冒汗": {
+      "source": "工作状态-垂头叹气冒汗.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        206,
+        431
+      ]
+    },
+    "工作状态-忙碌点按": {
+      "source": "工作状态-忙碌点按.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        204,
+        430
+      ]
+    },
+    "工作状态-思考冒泡": {
+      "source": "工作状态-思考冒泡.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        196,
+        441
+      ]
+    },
+    "工作状态-雀跃庆祝": {
+      "source": "工作状态-雀跃庆祝.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        148,
+        479
+      ]
+    },
+    "待机呼吸休闲": {
+      "source": "待机呼吸休闲.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        204,
+        430
+      ]
+    },
+    "悠闲哼歌": {
+      "source": "悠闲哼歌.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        128,
+        499
+      ]
+    },
+    "打瞌睡被惊醒": {
+      "source": "打瞌睡被惊醒.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        202,
+        435
+      ]
+    },
+    "摇扇纳凉": {
+      "source": "摇扇纳凉.webm",
+      "tier": "core",
+      "phase": 0,
+      "bounds": [
+        194,
+        444
+      ]
+    },
+    "傲娇生气": {
+      "source": "傲娇生气.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        204,
+        437
+      ]
+    },
+    "可爱宅舞": {
+      "source": "可爱宅舞.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        204,
+        435
+      ]
+    },
+    "吃Token": {
+      "source": "吃Token.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        188,
+        434
+      ]
+    },
+    "吃午餐": {
+      "source": "吃午餐.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        208,
+        433
+      ]
+    },
+    "吃早餐": {
+      "source": "吃早餐.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        207,
+        430
+      ]
+    },
+    "吃晚餐": {
+      "source": "吃晚餐.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        165,
+        480
+      ]
+    },
+    "吹笛子": {
+      "source": "吹笛子.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        87,
+        549
+      ]
+    },
+    "哈欠连天": {
+      "source": "哈欠连天.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        190,
+        448
+      ]
+    },
+    "小提琴演奏": {
+      "source": "小提琴演奏.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        194,
+        442
+      ]
+    },
+    "工作状态-清点归档": {
+      "source": "工作状态-清点归档.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        195,
+        431
+      ]
+    },
+    "开心跃动": {
+      "source": "开心跃动.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        209,
+        427
+      ]
+    },
+    "挠痒咯咯笑": {
+      "source": "挠痒咯咯笑.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        196,
+        434
+      ]
+    },
+    "整体换装试色": {
+      "source": "整体换装试色.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        148,
+        465
+      ]
+    },
+    "晨间刷牙": {
+      "source": "晨间刷牙.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        204,
+        433
+      ]
+    },
+    "照镜子": {
+      "source": "照镜子.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        197,
+        434
+      ]
+    },
+    "被吓一跳": {
+      "source": "被吓一跳.webm",
+      "tier": "core",
+      "phase": 1,
+      "bounds": [
+        206,
+        437
+      ]
+    },
+    "超大伸懒腰": {
+      "source": "超大伸懒腰.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        207,
+        434
+      ]
+    },
+    "轻快摇摆舞": {
+      "source": "轻快摇摆舞.webm",
+      "tier": "pool",
+      "phase": 1,
+      "bounds": [
+        192,
+        444
+      ]
+    },
+    "三球抛接": {
+      "source": "三球抛接.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        199,
+        432
+      ]
+    },
+    "下五子棋": {
+      "source": "下五子棋.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        183,
+        446
+      ]
+    },
+    "优雅折扇舞": {
+      "source": "优雅折扇舞.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        194,
+        449
+      ]
+    },
+    "偷吃零食被抓住": {
+      "source": "偷吃零食被抓住.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        107,
+        542
+      ]
+    },
+    "写代码": {
+      "source": "写代码.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        208,
+        433
+      ]
+    },
+    "凭空生花": {
+      "source": "凭空生花.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        131,
+        520
+      ]
+    },
+    "原地专心玩魔方": {
+      "source": "原地专心玩魔方.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        209,
+        429
+      ]
+    },
+    "原地敲击桌面互动": {
+      "source": "原地敲击桌面互动.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        209,
+        430
+      ]
+    },
+    "变鸽子": {
+      "source": "变鸽子.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        146,
+        494
+      ]
+    },
+    "吃白饭": {
+      "source": "吃白饭.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        201,
+        432
+      ]
+    },
+    "合扇敲掌·等待不耐烦": {
+      "source": "合扇敲掌·等待不耐烦.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        208,
+        430
+      ]
+    },
+    "吹气球": {
+      "source": "吹气球.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        64,
+        527
+      ]
+    },
+    "大口吃零食": {
+      "source": "大口吃零食.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        102,
+        563
+      ]
+    },
+    "扑克魔术": {
+      "source": "扑克魔术.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        102,
+        467
+      ]
+    },
+    "折扇吹泡泡特效": {
+      "source": "折扇吹泡泡特效.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        182,
+        462
+      ]
+    },
+    "抽陀螺": {
+      "source": "抽陀螺.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        164,
+        439
+      ]
+    },
+    "撸猫": {
+      "source": "撸猫.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        205,
+        430
+      ]
+    },
+    "是啊，吃什么": {
+      "source": "是啊，吃什么.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        116,
+        519
+      ]
+    },
+    "淑女屈膝礼": {
+      "source": "淑女屈膝礼.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        203,
+        432
+      ]
+    },
+    "深度思考碎碎念": {
+      "source": "深度思考碎碎念.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        171,
+        465
+      ]
+    },
+    "碎碎念-发呆碎碎念": {
+      "source": "碎碎念-发呆碎碎念.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        206,
+        428
+      ]
+    },
+    "踢毽子": {
+      "source": "踢毽子.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        204,
+        446
+      ]
+    },
+    "轻快记录": {
+      "source": "轻快记录.webm",
+      "tier": "pool",
+      "phase": 2,
+      "bounds": [
+        209,
+        431
+      ]
+    },
+    "中秋赏月吃月饼": {
+      "source": "中秋赏月吃月饼.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        198,
+        523
+      ]
+    },
+    "写福字": {
+      "source": "写福字.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        194,
+        438
+      ]
+    },
+    "吃冰淇淋融化": {
+      "source": "吃冰淇淋融化.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        207,
+        433
+      ]
+    },
+    "吃大闸蟹": {
+      "source": "吃大闸蟹.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        183,
+        447
+      ]
+    },
+    "吃年糕": {
+      "source": "吃年糕.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        188,
+        437
+      ]
+    },
+    "吃汤圆": {
+      "source": "吃汤圆.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        199,
+        432
+      ]
+    },
+    "吃粽子": {
+      "source": "吃粽子.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        181,
+        443
+      ]
+    },
+    "吃糖葫芦": {
+      "source": "吃糖葫芦.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        130,
+        438
+      ]
+    },
+    "吃腊八粥": {
+      "source": "吃腊八粥.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        208,
+        432
+      ]
+    },
+    "吃西瓜": {
+      "source": "吃西瓜.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        201,
+        453
+      ]
+    },
+    "吃重阳糕": {
+      "source": "吃重阳糕.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        200,
+        434
+      ]
+    },
+    "吃青团": {
+      "source": "吃青团.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        165,
+        432
+      ]
+    },
+    "吃饺子": {
+      "source": "吃饺子.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        200,
+        435
+      ]
+    },
+    "堆雪人": {
+      "source": "堆雪人.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        168,
+        457
+      ]
+    },
+    "拆礼物": {
+      "source": "拆礼物.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        168,
+        454
+      ]
+    },
+    "插茱萸赏菊": {
+      "source": "插茱萸赏菊.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        165,
+        448
+      ]
+    },
+    "收红包": {
+      "source": "收红包.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        204,
+        432
+      ]
+    },
+    "放孔明灯": {
+      "source": "放孔明灯.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        207,
+        442
+      ]
+    },
+    "放河灯": {
+      "source": "放河灯.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        129,
+        491
+      ]
+    },
+    "放烟花": {
+      "source": "放烟花.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        56,
+        567
+      ]
+    },
+    "涮火锅": {
+      "source": "涮火锅.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        159,
+        487
+      ]
+    },
+    "穿针乞巧": {
+      "source": "穿针乞巧.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        62,
+        545
+      ]
+    },
+    "舞狮头": {
+      "source": "舞狮头.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        164,
+        434
+      ]
+    },
+    "萌化小幽灵": {
+      "source": "萌化小幽灵.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        165,
+        445
+      ]
+    },
+    "被落叶淹没": {
+      "source": "被落叶淹没.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        0,
+        577
+      ]
+    },
+    "装点圣诞树": {
+      "source": "装点圣诞树.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        134,
+        483
+      ]
+    },
+    "讨糖南瓜灯": {
+      "source": "讨糖南瓜灯.webm",
+      "tier": "pool",
+      "phase": 3,
+      "bounds": [
+        198,
+        431
+      ]
+    },
+    "原地跳跃抓碎头顶物品": {
+      "source": "原地跳跃抓碎头顶物品.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        98,
+        514
+      ]
+    },
+    "原地蹲下玩玩具汽车": {
+      "source": "原地蹲下玩玩具汽车.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        176,
+        440
+      ]
+    },
+    "原地重力下蹲压缩": {
+      "source": "原地重力下蹲压缩.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        187,
+        452
+      ]
+    },
+    "小幅度原地360度旋转展示": {
+      "source": "小幅度原地360度旋转展示.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        190,
+        464
+      ]
+    },
+    "放风筝": {
+      "source": "放风筝.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        150,
+        488
+      ]
+    },
+    "玩水枪": {
+      "source": "玩水枪.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        26,
+        621
+      ]
+    },
+    "荡秋千": {
+      "source": "荡秋千.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        179,
+        451
+      ]
+    },
+    "骑木马": {
+      "source": "骑木马.webm",
+      "tier": "pool",
+      "phase": 4,
+      "bounds": [
+        176,
+        441
+      ]
+    }
+  },
+  "roles": {
+    "idle": [
+      "待机呼吸休闲"
+    ],
+    "error": [
+      "害羞惊讶"
+    ],
+    "start": [
+      "工作状态-原地踱步张望"
+    ],
+    "slow": [
+      "工作状态-思考冒泡",
+      "深度思考碎碎念",
+      "合扇敲掌·等待不耐烦"
+    ],
+    "sleep": [
+      "原地小憩沉眠"
+    ],
+    "wake": [
+      "打瞌睡被惊醒"
+    ],
+    "yawn": [
+      "哈欠连天"
+    ],
+    "busy": [
+      "工作状态-忙碌点按"
+    ],
+    "first": [
+      "吃Token"
+    ],
+    "longBusy": [
+      "工作状态-清点归档"
+    ],
+    "low": [
+      "工作状态-垂头叹气冒汗"
+    ],
+    "celebrate": [
+      "工作状态-雀跃庆祝"
+    ],
+    "bow": [
+      "淑女屈膝礼"
+    ],
+    "click": [
+      "元气挥手",
+      "开心跃动",
+      "挠痒咯咯笑",
+      "傲娇生气",
+      "被吓一跳"
+    ]
+  },
+  "pools": [
+    {
+      "weight": 60,
+      "ids": [
+        "待机呼吸休闲",
+        "悠闲哼歌",
+        "摇扇纳凉",
+        "东张西望",
+        "照镜子",
+        "超大伸懒腰",
+        "哈欠连天",
+        "整体换装试色",
+        "可爱宅舞",
+        "吹笛子",
+        "小提琴演奏",
+        "轻快摇摆舞"
+      ]
+    },
+    {
+      "weight": 25,
+      "ids": [
+        "变鸽子",
+        "抽陀螺",
+        "吹气球",
+        "凭空生花",
+        "扑克魔术",
+        "三球抛接",
+        "踢毽子",
+        "下五子棋",
+        "原地敲击桌面互动",
+        "原地专心玩魔方",
+        "撸猫",
+        "折扇吹泡泡特效",
+        "优雅折扇舞",
+        "荡秋千",
+        "放风筝",
+        "骑木马",
+        "玩水枪",
+        "原地蹲下玩玩具汽车",
+        "原地跳跃抓碎头顶物品",
+        "原地重力下蹲压缩",
+        "小幅度原地360度旋转展示"
+      ]
+    },
+    {
+      "weight": 15,
+      "ids": [
+        "写代码",
+        "轻快记录",
+        "碎碎念-发呆碎碎念"
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "start": 360,
+      "end": 420,
+      "ids": [
+        "晨间刷牙"
+      ]
+    },
+    {
+      "start": 420,
+      "end": 540,
+      "ids": [
+        "吃早餐"
+      ]
+    },
+    {
+      "start": 690,
+      "end": 810,
+      "ids": [
+        "吃午餐",
+        "吃白饭",
+        "是啊，吃什么"
+      ]
+    },
+    {
+      "start": 900,
+      "end": 930,
+      "ids": [
+        "大口吃零食",
+        "偷吃零食被抓住"
+      ]
+    },
+    {
+      "start": 1050,
+      "end": 1170,
+      "ids": [
+        "吃晚餐"
+      ]
+    }
+  ]
+}

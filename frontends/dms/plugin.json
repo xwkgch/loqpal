@@ -1,0 +1,12 @@
+{
+  "id": "loqpal",
+  "name": "loqpal",
+  "author": "loqpal",
+  "description": "Local inference status and desktop companion",
+  "version": "0.1.0",
+  "icon": "memory",
+  "type": "composite",
+  "capabilities": ["desktop-widget", "dankbar-widget"],
+  "components": {"desktop": "./Desktop.qml", "widget": "./Bar.qml"},
+  "requires_dms": ">=1.5.0"
+}

@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "Plasma/Applet",
+  "KPlugin": {
+    "Name": "loqpal",
+    "Name[zh_CN]": "loqpal · 本地模型伙伴",
+    "Description": "Local inference controls and desktop companion",
+    "Description[zh_CN]": "切换本地模型，查看推理服务和桌宠状态",
+    "Id": "io.github.gch.loqpal",
+    "Version": "0.1.0",
+    "Icon": "processor",
+    "Category": "System Information"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

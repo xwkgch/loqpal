@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Isolated test manager. No calls to the host user manager.
+set -eu
+cd "$TEST_ROOT"
+case "$*" in
+    *" show "*)
+        if [[ -f pid ]]; then
+            if [[ -e "$XDG_RUNTIME_DIR/loqpal/runs/$(cat invocation)/ready.json" ]]; then
+                echo ActiveState=active
+            else
+                echo ActiveState=activating
+            fi
+            echo MainPID="$(cat pid)"
+            echo InvocationID="$(cat invocation)"
+            echo ControlGroup="$(sed -n 's/^0:://p' /proc/$(cat pid)/cgroup)"
+        else
+            echo ActiveState=inactive
+            echo MainPID=0
+        fi
+        echo LoadState=loaded
+        echo Result=success
+        ;;
+    *" start loqpal-server.service")
+        test ! -f pid
+        echo start >> jobs
+        export INVOCATION_ID=$(tr -d '-' </proc/sys/kernel/random/uuid)
+        echo "$INVOCATION_ID" >invocation
+        # Delay only this invocation. The already running service must stay ready
+        # until the controller accepts the switch and actually stops it.
+        if [[ -e hold-next ]]; then mv hold-next "loading-$INVOCATION_ID"; fi
+        "$BIN" launch </dev/null >>engine.log 2>&1 &
+        echo $! >pid
+        "$BIN" wait-ready </dev/null >>engine.log 2>&1 &
+        echo $! >waiter
+        ;;
+    *" stop loqpal-server.service")
+        echo stop >> jobs
+        if [[ -f pid ]]; then
+            if [[ -f waiter ]]; then
+                wait_pid=$(cat waiter)
+                if [[ -r /proc/$wait_pid/cmdline ]] && grep -zaqx wait-ready "/proc/$wait_pid/cmdline"; then
+                    kill -TERM "$wait_pid" || :
+                fi
+                rm -f waiter
+            fi
+            kill -TERM "$(cat pid)" || :
+            INVOCATION_ID=$(cat invocation) "$BIN" cleanup-run
+            rm -f pid "loading-$(cat invocation)"
+        fi
+        ;;
+    *) exit 1 ;;
+esac

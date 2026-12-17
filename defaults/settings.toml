@@ -1,0 +1,26 @@
+schema = 2
+
+[paths]
+MODELS_DIR = "~/Models"
+PROJECT_DIR = "~/Project"
+
+[server]
+host = "0.0.0.0"
+port = 8571
+credential_file = "apikey"
+allow_lan = true
+ready_timeout_s = 540
+
+[translation]
+enabled = false
+python = "~/Project/Strata/.venv/bin/python"
+host = "0.0.0.0"
+port = 30002
+
+[probe]
+interval_ms = 2500
+timeout_ms = 1500
+stale_ms = 7500
+
+[assets]
+source = "~/Videos/loqpal"

@@ -1,0 +1,20 @@
+[Unit]
+Description=loqpal inference
+StartLimitIntervalSec=1800
+StartLimitBurst=3
+
+[Service]
+Type=exec
+UMask=0077
+ExecStart=%h/.local/bin/loqpal launch
+ExecStartPost=%h/.local/bin/loqpal wait-ready
+ExecStopPost=%h/.local/bin/loqpal cleanup-run
+KillMode=control-group
+KillSignal=SIGINT
+SuccessExitStatus=0 143
+TimeoutStartSec=600
+TimeoutStopSec=180
+Nice=5
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78

@@ -1,0 +1,18 @@
+{
+  "schema": 2,
+  "frameworks": [{
+    "id": "basalt", "label": "Basalt", "adapter": "basalt-v1",
+    "executable": "${PROJECT_DIR}/basalt/bin/basalt",
+    "cwd": "${PROJECT_DIR}/basalt",
+    "defaultModel": "qwen4-35b-basalt",
+    "extraArgs": ["--kv", "int8", "--fit-max-tokens", "--max-running", "8",
+                  "--vision", "dynamic", "--script-filter", "auto", "--stall-seconds", "180"]
+  }],
+  "models": [{
+    "id": "qwen4-35b-basalt", "label": "Qwen4-35B-A3B MXFP8",
+    "framework": "basalt", "alias": "Qwen4-35B-A3B-MXFP8",
+    "pack": "${MODELS_DIR}/Qwen4-35b/Qwen4-35B-A3B-Basalt/Qwen4-35B-A3B-MXFP8.basalt",
+    "contexts": ["1M"], "defaultContext": "1M"
+  }],
+  "contexts": [{"id": "1M", "label": "1M", "max_context": 1048576}]
+}

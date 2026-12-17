@@ -1,0 +1,94 @@
+{
+  "schema": 2,
+  "frameworks": [
+    {
+      "id": "strata",
+      "label": "Strata",
+      "adapter": "strata-v1",
+      "executable": "${PROJECT_DIR}/Strata/.venv/bin/python",
+      "cwd": "${PROJECT_DIR}/Strata/terminal",
+      "defaultModel": "qwen38-flash-udq4k",
+      "extraArgs": [
+        "--fit-max-tokens"
+      ]
+    },
+    {
+      "id": "basalt",
+      "label": "Basalt",
+      "adapter": "basalt-v1",
+      "executable": "${PROJECT_DIR}/basalt/bin/basalt",
+      "cwd": "${PROJECT_DIR}/basalt",
+      "defaultModel": "qwen4-35b-basalt",
+      "extraArgs": [
+        "--kv",
+        "int8",
+        "--fit-max-tokens",
+        "--max-running",
+        "8",
+        "--vision",
+        "dynamic",
+        "--script-filter",
+        "auto",
+        "--stall-seconds",
+        "180"
+      ]
+    }
+  ],
+  "models": [
+    {
+      "id": "qwen38-flash-udq4k",
+      "label": "Qwen3.8-Flash-Next UD-Q4_K_XL",
+      "framework": "strata",
+      "config": "${PROJECT_DIR}/Strata/strata-unsloth-ud-q4_k_xl-512k.json",
+      "contexts": [
+        "256K",
+        "512K"
+      ],
+      "defaultContext": "512K"
+    },
+    {
+      "id": "qwen4-35b-basalt",
+      "label": "Qwen4-35B-A3B MXFP8",
+      "framework": "basalt",
+      "pack": "${MODELS_DIR}/Qwen4-35b/Qwen4-35B-A3B-Basalt/Qwen4-35B-A3B-MXFP8.basalt",
+      "alias": "Qwen4-35B-A3B-MXFP8",
+      "contexts": [
+        "1M"
+      ],
+      "defaultContext": "1M"
+    },
+    {
+      "id": "qwen4-35b-udq8k",
+      "label": "Qwen4-35B-A3B UD-Q8_K_XL",
+      "framework": "basalt",
+      "pack": "${MODELS_DIR}/Qwen4-35b/Qwen4-35B-A3B-GGUF-UD-Q8_K_XL-BASALT/Qwen4-35B-A3B-UD-Q8_K_XL.basalt",
+      "alias": "Qwen4-35B-A3B-UD-Q8_K_XL",
+      "contexts": [
+        "1M"
+      ],
+      "defaultContext": "1M"
+    }
+  ],
+  "contexts": [
+    {
+      "id": "128K",
+      "label": "128K",
+      "max_context": 131072
+    },
+    {
+      "id": "256K",
+      "label": "256K",
+      "max_context": 262144
+    },
+    {
+      "id": "512K",
+      "label": "512K",
+      "max_context": 524288
+    },
+    {
+      "id": "1M",
+      "label": "1M",
+      "max_context": 1048576
+    }
+  ]
+}
