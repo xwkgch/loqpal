@@ -175,16 +175,21 @@ impl ksni::Tray for Tray {
 }
 
 async fn tray(tx: Sender, mut snapshots: watch::Receiver<String>) {
-    let Ok(handle) = (Tray {
-        tx,
-        phase: "unknown".into(),
-        busy: false,
-        revision: 0,
-    })
-    .spawn()
-    .await
-    else {
-        return;
+    // The SNI host (plasmashell) may not be registered yet at boot; retry so the
+    // tray icon appears once the host is up instead of vanishing permanently.
+    let handle = loop {
+        match (Tray {
+            tx: tx.clone(),
+            phase: "unknown".into(),
+            busy: false,
+            revision: 0,
+        })
+        .spawn()
+        .await
+        {
+            Ok(h) => break h,
+            Err(_) => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+        }
     };
     loop {
         let snap: Value = serde_json::from_str(&snapshots.borrow()).unwrap_or_default();
