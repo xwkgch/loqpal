@@ -62,9 +62,57 @@ impl Service {
     async fn changed(emitter: &SignalEmitter<'_>, snapshot: &str) -> zbus::Result<()>;
 }
 
+/// Bundled frosted flat icons (tray-design), decoded once to ARGB32 for SNI.
+const TRAY_ICONS: [(&str, &[u8]); 4] = [
+    ("stopped", include_bytes!("../tray/stopped.png")),
+    ("starting", include_bytes!("../tray/starting.png")),
+    ("idle", include_bytes!("../tray/idle.png")),
+    ("busy", include_bytes!("../tray/busy.png")),
+];
+
+static TRAY_ICON_CACHE: std::sync::OnceLock<Vec<ksni::Icon>> = std::sync::OnceLock::new();
+
+fn tray_icons() -> &'static [ksni::Icon] {
+    TRAY_ICON_CACHE.get_or_init(|| {
+        TRAY_ICONS
+            .iter()
+            .map(|(_, bytes)| {
+                let mut reader = png::Decoder::new(*bytes)
+                    .read_info()
+                    .expect("tray png header");
+                let info = reader.info().clone();
+                let mut buf = vec![0u8; reader.output_buffer_size()];
+                reader.next_frame(&mut buf).expect("tray png frame");
+                // Source is RGBA8; ksni wants ARGB32 in network byte order.
+                let mut data = Vec::with_capacity(buf.len());
+                for px in buf.chunks_exact(4) {
+                    data.extend([px[3], px[0], px[1], px[2]]);
+                }
+                ksni::Icon {
+                    width: info.width as i32,
+                    height: info.height as i32,
+                    data,
+                }
+            })
+            .collect()
+    })
+}
+
+fn icon_for(state: &str) -> Vec<ksni::Icon> {
+    let name = match state {
+        "ready" => "idle",
+        "starting" | "stopping" => "starting",
+        "busy" => "busy",
+        _ => "stopped",
+    };
+    let idx = TRAY_ICONS.iter().position(|(n, _)| *n == name).unwrap_or(0);
+    vec![tray_icons()[idx].clone()]
+}
+
 struct Tray {
     tx: Sender,
     phase: String,
+    busy: bool,
     revision: u64,
 }
 impl ksni::Tray for Tray {
@@ -74,14 +122,13 @@ impl ksni::Tray for Tray {
     fn title(&self) -> String {
         format!("loqpal · {}", self.phase)
     }
+    // Leave IconName empty so SNI hosts fall back to the bundled pixmap; themed
+    // names render as a blank/white box on themes that lack them.
     fn icon_name(&self) -> String {
-        match self.phase.as_str() {
-            "ready" => "emblem-default",
-            "starting" | "stopping" => "appointment-soon",
-            "stopped" => "media-playback-stop",
-            _ => "dialog-warning",
-        }
-        .into()
+        String::new()
+    }
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        icon_for(if self.busy { "busy" } else { &self.phase })
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         let phase = self.phase.clone();
@@ -131,6 +178,7 @@ async fn tray(tx: Sender, mut snapshots: watch::Receiver<String>) {
     let Ok(handle) = (Tray {
         tx,
         phase: "unknown".into(),
+        busy: false,
         revision: 0,
     })
     .spawn()
@@ -141,10 +189,12 @@ async fn tray(tx: Sender, mut snapshots: watch::Receiver<String>) {
     loop {
         let snap: Value = serde_json::from_str(&snapshots.borrow()).unwrap_or_default();
         let phase = snap["phase"].as_str().unwrap_or("unknown").to_owned();
+        let busy = snap["busy"].as_bool().unwrap_or(false);
         let rev = snap["revision"].as_u64().unwrap_or(0);
         handle
             .update(move |t| {
                 t.phase = phase;
+                t.busy = busy;
                 t.revision = rev;
             })
             .await;

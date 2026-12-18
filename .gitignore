@@ -8,6 +8,7 @@ apikey
 .env
 !/tests/qml/frames/ok/*.png
 !docs/images/*.png
+!crates/loqpal/tray/*.png
 __pycache__/
 *.py[cod]
 .pytest_cache/
