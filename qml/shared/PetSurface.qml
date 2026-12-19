@@ -159,7 +159,9 @@ Item {
         FramePlayer {
             id: avatar
             objectName: "avatar"
-            Layout.preferredWidth: available ? Math.min(112, (surface.height - 8) * 2/3) : 0
+            // Wide enough that PreserveAspectFit binds on height for every frame
+            // aspect, so the character renders at a consistent size.
+            Layout.preferredWidth: available ? Math.min(126, (surface.height - 8) * 3/4) : 0
             Layout.fillHeight: true
             action: pet.action
             scene: surface.source.scene
