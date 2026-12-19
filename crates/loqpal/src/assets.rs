@@ -171,20 +171,12 @@ fn measure_bbox(source: &Path) -> Option<(u32, u32, u32, u32)> {
 /// Pad the bbox then expand the smaller side to a 2:3 frame, so the character is
 /// fully contained (never cut horizontally, which read as squashed proportions).
 fn crop_box((bx, by, bw, bh): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
-    let (mut w, mut h) = ((bw as f32 * 1.12).ceil() as u32, (bh as f32 * 1.12).ceil() as u32);
-    if (w as f32) / (h as f32) < 2.0 / 3.0 {
-        w = ((h as f32) * 2.0 / 3.0).ceil() as u32;
-    } else {
-        h = ((w as f32) * 3.0 / 2.0).ceil() as u32;
-    }
-    if h > 360 {
-        h = 360;
-        w = (360 * 2) / 3;
-    }
-    if w > 640 {
-        w = 640;
-        h = (640 * 3) / 2;
-    }
+    // Keep the padded bbox's natural aspect; the tier box letterboxes it, so wide
+    // scenes are never cut and nothing is stretched.
+    let w = ((bw as f32) * 1.12).ceil() as u32;
+    let h = ((bh as f32) * 1.12).ceil() as u32;
+    let w = w.min(640);
+    let h = h.min(360);
     let cx = bx + bw / 2;
     let cy = by + bh / 2;
     let x = cx.saturating_sub(w / 2).min(640u32.saturating_sub(w));
@@ -204,21 +196,25 @@ fn bounds_crop([lo, hi]: [u32; 2]) -> (u32, u32, u32, u32) {
 }
 
 fn filter(crop: (u32, u32, u32, u32), tier: &str) -> (String, u32, u32, u32) {
-    let (width, height, fps) = if tier == "core" {
+    let (tw, th, fps) = if tier == "core" {
         (200, 300, 10)
     } else {
         (150, 225, 5)
     };
     let (x, y, w, h) = crop;
+    // Fit the crop inside the tier box preserving aspect (letterbox), never stretch.
+    let scale = ((tw as f32) / (w as f32)).min((th as f32) / (h as f32));
+    let ow = ((w as f32) * scale).round().max(1.0) as u32;
+    let oh = ((h as f32) * scale).round().max(1.0) as u32;
     let vf = format!(
-        "fps={fps},format=rgba,crop={w}:{h}:{x}:{y},scale={width}:{height}:flags=lanczos,format=rgba"
+        "fps={fps},format=rgba,crop={w}:{h}:{x}:{y},scale={ow}:{oh}:flags=lanczos,format=rgba"
     );
-    (vf, width, height, fps * 10)
+    (vf, ow, oh, fps * 10)
 }
 
 fn verify_action(dir: &Path, w: u32, h: u32, count: u32) -> Result<(String, u64)> {
     ensure!(
-        matches!((w, h, count), (200, 300, 100) | (150, 225, 50)),
+        (count == 100 && w <= 200 && h <= 300) || (count == 50 && w <= 150 && h <= 225),
         "INVALID_TIER"
     );
     ensure!(
@@ -339,7 +335,7 @@ pub fn execute(p: &Paths, action: &Action) -> Result<Value> {
     actions.retain(|_, a| a.phase <= limit || (optional && a.phase == 4));
     let tools = Command::new("ffmpeg").arg("-version").output()?;
     ensure!(tools.status.success(), "FFMPEG_MISSING");
-    let mut version = format!("loqpal-frames-v3-contain:{v}:{}", digest(&tools.stdout));
+    let mut version = format!("loqpal-frames-v4-letterbox:{v}:{}", digest(&tools.stdout));
     for (id, a) in &actions {
         let bytes =
             fs::read(dir.join(&a.source)).with_context(|| format!("MISSING_SOURCE {id}"))?;
