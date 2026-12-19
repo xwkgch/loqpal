@@ -124,22 +124,82 @@ pub fn validate(p: &Paths) -> Result<()> {
     spec(p).map(|_| ())
 }
 
-fn filter(a: &Spec) -> (String, u32, u32, u32) {
-    let (width, height, fps) = if a.tier == "core" {
+/// Key the green matte and read the character's alpha bbox via cropdetect so every
+/// action can be framed at a consistent character scale. None if undetectable.
+fn measure_bbox(source: &Path) -> Option<(u32, u32, u32, u32)> {
+    let out = Command::new("ffmpeg")
+        .args([
+            "-v",
+            "info",
+            "-i",
+            source.to_str()?,
+            "-vf",
+            "chromakey=0x44ad51:0.30:0.20,alphaextract,cropdetect=24:2:0",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .ok()?;
+    let err = String::from_utf8_lossy(&out.stderr);
+    let (mut minx, mut miny, mut maxx, mut maxy) = (u32::MAX, u32::MAX, 0, 0);
+    for line in err.lines() {
+        let Some(i) = line.find("crop=") else { continue };
+        let mut it = line[i + 5..]
+            .split(|c: char| !c.is_ascii_digit() && c != ':')
+            .filter(|s| !s.is_empty());
+        let (Some(w), Some(h), Some(x), Some(y)) = (
+            it.next().and_then(|s| s.parse::<u32>().ok()),
+            it.next().and_then(|s| s.parse::<u32>().ok()),
+            it.next().and_then(|s| s.parse::<u32>().ok()),
+            it.next().and_then(|s| s.parse::<u32>().ok()),
+        ) else {
+            continue;
+        };
+        minx = minx.min(x);
+        miny = miny.min(y);
+        maxx = maxx.max(x + w);
+        maxy = maxy.max(y + h);
+    }
+    if maxx > minx && maxy > miny {
+        Some((minx, miny, maxx - minx, maxy - miny))
+    } else {
+        None
+    }
+}
+
+/// Expand a bbox to a 2:3 box in which the character fills ~80% of the height.
+fn crop_box((bx, by, bw, bh): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
+    let ch = ((bh as f32) / 0.8).round().clamp(120.0, 360.0) as u32;
+    let cw = ((ch as f32) * 2.0 / 3.0).round().clamp(80.0, 640.0) as u32;
+    let cx = bx + bw / 2;
+    let cy = by + bh / 2;
+    let x = cx.saturating_sub(cw / 2).min(640u32.saturating_sub(cw));
+    let y = cy.saturating_sub(ch / 2).min(360u32.saturating_sub(ch));
+    (x, y, cw, ch)
+}
+
+/// Fallback for undetectable sources: the legacy horizontal-bounds crop.
+fn bounds_crop([lo, hi]: [u32; 2]) -> (u32, u32, u32, u32) {
+    let left = lo.saturating_sub(3);
+    let right = (hi + 4).min(640);
+    let w = (right - left).max(240);
+    let x = 200u32.min(640 - w).clamp(right.saturating_sub(w), left.min(640 - w));
+    let h = ((w * 3).div_ceil(2)).min(360);
+    let y = 360u32.saturating_sub(h);
+    (x, y, w, h)
+}
+
+fn filter(crop: (u32, u32, u32, u32), tier: &str) -> (String, u32, u32, u32) {
+    let (width, height, fps) = if tier == "core" {
         (200, 300, 10)
     } else {
         (150, 225, 5)
     };
-    let [lo, hi] = a.bounds;
-    let left = lo.saturating_sub(3);
-    let right = (hi + 4).min(640);
-    let w = (right - left).max(240);
-    let x = 200u32
-        .min(640 - w)
-        .clamp(right.saturating_sub(w), left.min(640 - w));
-    let h = (w * 3).div_ceil(2);
-    let y = h - 360;
-    let vf=format!("fps={fps},format=rgba,crop={w}:360:{x}:0,pad={w}:{h}:0:{y}:color=black@0,scale={width}:{height}:flags=lanczos,format=rgba");
+    let (x, y, w, h) = crop;
+    let vf = format!(
+        "fps={fps},format=rgba,crop={w}:{h}:{x}:{y},scale={width}:{height}:flags=lanczos,format=rgba"
+    );
     (vf, width, height, fps * 10)
 }
 
@@ -266,7 +326,7 @@ pub fn execute(p: &Paths, action: &Action) -> Result<Value> {
     actions.retain(|_, a| a.phase <= limit || (optional && a.phase == 4));
     let tools = Command::new("ffmpeg").arg("-version").output()?;
     ensure!(tools.status.success(), "FFMPEG_MISSING");
-    let mut version = format!("loqpal-frames-v1:{v}:{}", digest(&tools.stdout));
+    let mut version = format!("loqpal-frames-v2-autocrop:{v}:{}", digest(&tools.stdout));
     for (id, a) in &actions {
         let bytes =
             fs::read(dir.join(&a.source)).with_context(|| format!("MISSING_SOURCE {id}"))?;
@@ -292,7 +352,10 @@ pub fn execute(p: &Paths, action: &Action) -> Result<Value> {
     for (id, a) in &actions {
         let frames = tmp.path().join(id);
         private_dir(&frames)?;
-        let (vf, width, height, count) = filter(a);
+        let crop = measure_bbox(&dir.join(&a.source))
+            .map(crop_box)
+            .unwrap_or_else(|| bounds_crop(a.bounds));
+        let (vf, width, height, count) = filter(crop, &a.tier);
         let status = Command::new("ffmpeg")
             .args(["-nostdin", "-v", "error", "-c:v", "libvpx-vp9", "-i"])
             .arg(dir.join(&a.source))
@@ -331,7 +394,10 @@ mod tests {
         ] {
             let selected = all.values().filter(|a| a.phase <= limit);
             assert_eq!(selected.clone().count(), expected);
-            assert_eq!(selected.map(|a| filter(a).3).sum::<u32>(), count);
+            assert_eq!(
+                selected.map(|a| filter(bounds_crop(a.bounds), &a.tier).3).sum::<u32>(),
+                count
+            );
         }
         Ok(())
     }
