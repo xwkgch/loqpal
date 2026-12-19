@@ -168,15 +168,28 @@ fn measure_bbox(source: &Path) -> Option<(u32, u32, u32, u32)> {
     }
 }
 
-/// Expand a bbox to a 2:3 box in which the character fills ~80% of the height.
+/// Pad the bbox then expand the smaller side to a 2:3 frame, so the character is
+/// fully contained (never cut horizontally, which read as squashed proportions).
 fn crop_box((bx, by, bw, bh): (u32, u32, u32, u32)) -> (u32, u32, u32, u32) {
-    let ch = ((bh as f32) / 0.8).round().clamp(120.0, 360.0) as u32;
-    let cw = ((ch as f32) * 2.0 / 3.0).round().clamp(80.0, 640.0) as u32;
+    let (mut w, mut h) = ((bw as f32 * 1.12).ceil() as u32, (bh as f32 * 1.12).ceil() as u32);
+    if (w as f32) / (h as f32) < 2.0 / 3.0 {
+        w = ((h as f32) * 2.0 / 3.0).ceil() as u32;
+    } else {
+        h = ((w as f32) * 3.0 / 2.0).ceil() as u32;
+    }
+    if h > 360 {
+        h = 360;
+        w = (360 * 2) / 3;
+    }
+    if w > 640 {
+        w = 640;
+        h = (640 * 3) / 2;
+    }
     let cx = bx + bw / 2;
     let cy = by + bh / 2;
-    let x = cx.saturating_sub(cw / 2).min(640u32.saturating_sub(cw));
-    let y = cy.saturating_sub(ch / 2).min(360u32.saturating_sub(ch));
-    (x, y, cw, ch)
+    let x = cx.saturating_sub(w / 2).min(640u32.saturating_sub(w));
+    let y = cy.saturating_sub(h / 2).min(360u32.saturating_sub(h));
+    (x, y, w, h)
 }
 
 /// Fallback for undetectable sources: the legacy horizontal-bounds crop.
@@ -326,7 +339,7 @@ pub fn execute(p: &Paths, action: &Action) -> Result<Value> {
     actions.retain(|_, a| a.phase <= limit || (optional && a.phase == 4));
     let tools = Command::new("ffmpeg").arg("-version").output()?;
     ensure!(tools.status.success(), "FFMPEG_MISSING");
-    let mut version = format!("loqpal-frames-v2-autocrop:{v}:{}", digest(&tools.stdout));
+    let mut version = format!("loqpal-frames-v3-contain:{v}:{}", digest(&tools.stdout));
     for (id, a) in &actions {
         let bytes =
             fs::read(dir.join(&a.source)).with_context(|| format!("MISSING_SOURCE {id}"))?;
