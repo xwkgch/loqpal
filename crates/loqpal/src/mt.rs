@@ -33,7 +33,8 @@ fn authorize(
     headers: &HeaderMap,
     credential: &str,
 ) -> Result<Option<String>, Response> {
-    let key = secret(credential).map_err(|e| error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()))?;
+    let key =
+        secret(credential).map_err(|e| error(StatusCode::SERVICE_UNAVAILABLE, &e.to_string()))?;
     if !peer.ip().is_loopback() {
         let expect = format!("Bearer {}", key);
         let got = headers
@@ -48,14 +49,20 @@ fn authorize(
 }
 
 fn upstream_header(key: &Option<String>) -> Option<String> {
-    key.as_ref().filter(|k| !k.is_empty()).map(|k| format!("Bearer {k}"))
+    key.as_ref()
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("Bearer {k}"))
 }
 
 pub fn build_chat_body(data: Value, model: &str, pdf: bool) -> Value {
     let mut data = data;
     let need_model = !data.get("model").map(|m| m.is_string()).unwrap_or(false);
     let need_temp = data.get("temperature").is_none();
-    let need_kw = pdf || !data.get("chat_template_kwargs").map(|v| v.is_object()).unwrap_or(false);
+    let need_kw = pdf
+        || !data
+            .get("chat_template_kwargs")
+            .map(|v| v.is_object())
+            .unwrap_or(false);
     if let Some(obj) = data.as_object_mut() {
         if need_model {
             obj.insert("model".into(), json!(model));
@@ -64,7 +71,10 @@ pub fn build_chat_body(data: Value, model: &str, pdf: bool) -> Value {
             obj.insert("temperature".into(), json!(0.1));
         }
         if need_kw {
-            obj.insert("chat_template_kwargs".into(), json!({"enable_thinking": false}));
+            obj.insert(
+                "chat_template_kwargs".into(),
+                json!({"enable_thinking": false}),
+            );
         }
     }
     data
@@ -89,6 +99,8 @@ fn leading_index(line: &str) -> Option<(usize, &str)> {
     None
 }
 
+// Retained translation helper; the streaming path inlines the same logic today.
+#[allow(dead_code)]
 pub fn strip_num(line: &str) -> String {
     leading_index(line)
         .map(|(_, r)| r.to_string())
@@ -114,7 +126,11 @@ pub fn parse_line(line: &str) -> Option<(usize, String)> {
 }
 
 pub fn translations(answer: &str, count: usize) -> Vec<String> {
-    let lines: Vec<&str> = answer.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<&str> = answer
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     if count == 1 {
         return vec![lines
             .iter()
@@ -161,7 +177,8 @@ pub fn prompt(source: &str, target: &str, texts: &[&str], placeholders: &[Value]
     };
     let mut out = vec![
         format!("Translate from {} to {}.", lang(source), lang(target)),
-        "Return only the translated texts, one numbered line per item, in the original order.".to_string(),
+        "Return only the translated texts, one numbered line per item, in the original order."
+            .to_string(),
     ];
     if placeholders.len() == 2 {
         let a = placeholders[0].as_str().unwrap_or("");
@@ -178,11 +195,28 @@ pub fn prompt(source: &str, target: &str, texts: &[&str], placeholders: &[Value]
 }
 
 const LANGUAGES: &[(&str, &str)] = &[
-    ("zh", "Chinese"), ("zh-CN", "Simplified Chinese"), ("zh-TW", "Traditional Chinese"),
-    ("en", "English"), ("ja", "Japanese"), ("ko", "Korean"), ("fr", "French"), ("de", "German"),
-    ("es", "Spanish"), ("ru", "Russian"), ("it", "Italian"), ("pt", "Portuguese"), ("ar", "Arabic"),
-    ("th", "Thai"), ("vi", "Vietnamese"), ("id", "Indonesian"), ("ms", "Malay"), ("tr", "Turkish"),
-    ("nl", "Dutch"), ("pl", "Polish"), ("uk", "Ukrainian"), ("hi", "Hindi"),
+    ("zh", "Chinese"),
+    ("zh-CN", "Simplified Chinese"),
+    ("zh-TW", "Traditional Chinese"),
+    ("en", "English"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("fr", "French"),
+    ("de", "German"),
+    ("es", "Spanish"),
+    ("ru", "Russian"),
+    ("it", "Italian"),
+    ("pt", "Portuguese"),
+    ("ar", "Arabic"),
+    ("th", "Thai"),
+    ("vi", "Vietnamese"),
+    ("id", "Indonesian"),
+    ("ms", "Malay"),
+    ("tr", "Turkish"),
+    ("nl", "Dutch"),
+    ("pl", "Polish"),
+    ("uk", "Ukrainian"),
+    ("hi", "Hindi"),
 ];
 
 async fn forward(
@@ -227,7 +261,7 @@ async fn forward(
         // stream the body straight through (SSE friendly)
         let stream = resp
             .bytes_stream()
-            .map(|r| r.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e)));
+            .map(|r| r.map_err(std::io::Error::other));
         return Response::builder()
             .status(status)
             .header("content-type", ctype)
@@ -306,24 +340,51 @@ async fn translate(
     };
     let body: Value = match serde_json::from_str(&body) {
         Ok(v) => v,
-        Err(_) => return error(StatusCode::UNPROCESSABLE_ENTITY, "Invalid translation input"),
+        Err(_) => {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Invalid translation input",
+            )
+        }
     };
-    let source = body.get("source_lang").and_then(Value::as_str).unwrap_or("auto");
-    let target = body.get("target_lang").and_then(Value::as_str).unwrap_or("en");
+    let source = body
+        .get("source_lang")
+        .and_then(Value::as_str)
+        .unwrap_or("auto");
+    let target = body
+        .get("target_lang")
+        .and_then(Value::as_str)
+        .unwrap_or("en");
     let texts = match body.get("text_list").and_then(Value::as_array) {
         Some(t) => t,
-        None => return error(StatusCode::UNPROCESSABLE_ENTITY, "Invalid translation input"),
+        None => {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Invalid translation input",
+            )
+        }
     };
-    let markers = body.get("placeholders").and_then(Value::as_array).cloned().unwrap_or_default();
+    let markers = body
+        .get("placeholders")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     if texts.is_empty() {
         return axum::Json(json!({"translations": []})).into_response();
     }
     let refs: Vec<&str> = texts.iter().filter_map(Value::as_str).collect();
     if refs.len() != texts.len() {
-        return error(StatusCode::UNPROCESSABLE_ENTITY, "Invalid translation input");
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Invalid translation input",
+        );
     }
     let message = json!({"role": "user", "content": prompt(source, target, &refs, &markers)});
-    let payload = build_chat_body(json!({"messages": [message], "top_p": 0.9, "max_tokens": 4096}), &cfg.model, false);
+    let payload = build_chat_body(
+        json!({"messages": [message], "top_p": 0.9, "max_tokens": 4096}),
+        &cfg.model,
+        false,
+    );
     let resp = forward(cfg, key, "/v1/chat/completions", Some(payload)).await;
     let (parts, body) = resp.into_parts();
     let bytes = match axum::body::to_bytes(body, 2 * 1024 * 1024).await {
@@ -384,7 +445,11 @@ mod tests {
         assert_eq!(v["model"], "alias");
         assert_eq!(v["temperature"], 0.1);
         assert_eq!(v["chat_template_kwargs"]["enable_thinking"], false);
-        let v2 = build_chat_body(json!({"model": "x", "chat_template_kwargs": {"enable_thinking": true}}), "alias", false);
+        let v2 = build_chat_body(
+            json!({"model": "x", "chat_template_kwargs": {"enable_thinking": true}}),
+            "alias",
+            false,
+        );
         assert_eq!(v2["model"], "x");
         assert_eq!(v2["chat_template_kwargs"]["enable_thinking"], true);
     }

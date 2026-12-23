@@ -25,7 +25,7 @@ Item {
     readonly property var chosen: models.find(m => m.id === selectedModel)
     readonly property var contexts: (source.catalog?.contexts || []).filter(c =>
         chosen && (!chosen.contexts || chosen.contexts.includes(c.id)))
-    readonly property bool running: ["ready","starting","unhealthy"].includes(source.phase)
+    readonly property bool running: ["ready","starting","unhealthy","asleep"].includes(source.phase)
     readonly property bool canChoose: source.ready && !source.changing
     readonly property var gpu: snapshot?.metrics?.gpus?.[0]
     readonly property string utilization: gpu?.utilization ?? "—"
@@ -77,6 +77,7 @@ Item {
         }
         if (phase === "starting") return '<font color="#ffd76e">●</font> 唤醒中…(模型加载中, 约30秒)'
         if (phase === "stopping") return '<font color="#ffd76e">●</font> 停止中…'
+        if (phase === "asleep") return '<font color="#99ffffff">●</font> 已睡眠 · 显存已释放'
         if (phase === "failed" || phase === "unhealthy") return '<font color="#ff8faf">●</font> 出错了(⚙看日志)'
         if (phase === "stopped") return '<font color="#99ffffff">●</font> 已休息'
         if (phase === "conflict") return '<font color="#89dceb">●</font> 外部服务占用端口'
@@ -277,6 +278,22 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
+                    PetButton {
+                        objectName: "sleep"
+                        readonly property bool sleeping: surface.source.phase === "asleep"
+                        text: sleeping ? "☀\uFE0E" : "☾"
+                        font.pointSize: 11
+                        Accessible.name: sleeping ? "唤醒模型" : "睡眠模型"
+                        Basic.ToolTip.visible: hovered && !gearMenu.visible && !advanced.visible
+                        Basic.ToolTip.delay: 800
+                        Basic.ToolTip.text: sleeping ?
+                            (surface.selectedFramework === "basalt" ?
+                                "唤醒 · 从内存检查点恢复显存" : "唤醒 · 重新加载模型并恢复显存") :
+                            "睡眠 · 释放显存，服务与会话保持存活"
+                        enabled: surface.source.ready && !surface.source.changing &&
+                            ["ready", "asleep"].includes(surface.source.phase)
+                        onClicked: surface.source.submit(sleeping ? "wake" : "sleep")
+                    }
                     PetButton {
                         objectName: "power"
                         text: "⏻"

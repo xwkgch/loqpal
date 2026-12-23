@@ -122,6 +122,7 @@ struct Simulation {
     run: String,
     active_port: std::cell::Cell<u16>,
     busy: Arc<AtomicBool>,
+    asleep: Arc<AtomicBool>,
     jobs: Arc<Mutex<Vec<String>>>,
 }
 
@@ -154,6 +155,8 @@ impl Supervisor for Simulation {
             "start" => {
                 assert!(self.run.is_empty());
                 self.run = id();
+                // A freshly started engine is never asleep.
+                self.asleep.store(false, Ordering::SeqCst);
             }
             "stop" => self.run.clear(),
             _ => panic!("unexpected job"),
@@ -162,6 +165,21 @@ impl Supervisor for Simulation {
     }
     fn gpu(&self) -> Value {
         Value::Null
+    }
+    fn engine_action(&self, _plan: &Plan, _run: &str, verb: &str) -> Result<&'static str> {
+        match verb {
+            "sleep" | "unload" => {
+                assert!(!self.asleep.load(Ordering::SeqCst), "release from released");
+                self.asleep.store(true, Ordering::SeqCst);
+                Ok("applied")
+            }
+            "wake" | "load" => {
+                assert!(self.asleep.load(Ordering::SeqCst), "restore from awake");
+                self.asleep.store(false, Ordering::SeqCst);
+                Ok("applied")
+            }
+            _ => panic!("unexpected verb {verb}"),
+        }
     }
     fn observe(&self, p: &Paths, cfg: &Config, state: &State) -> Observed {
         let mut o = Observed {
@@ -176,14 +194,26 @@ impl Supervisor for Simulation {
             plan.verify().unwrap();
             o.port = plan.port();
             self.active_port.set(o.port);
-            o.phase = "ready".into();
             o.owner = "managed".into();
-            o.running = cfg.reg.display(&plan.selected);
             o.pending = Plan::build(p, cfg, &state.selected).unwrap().token() != plan.token();
-            o.metrics.running_requests = Some(u64::from(self.busy.load(Ordering::SeqCst)));
-            o.metrics.queued_requests = Some(0);
             o.sampled = Some(wall_ms());
             o.sampled_uptime = Some(uptime_ms().unwrap());
+            if self.asleep.load(Ordering::SeqCst) {
+                o.phase = "asleep".into();
+                let mut running = cfg.reg.display(&plan.selected);
+                running["sleepKind"] = json!("checkpoint");
+                o.running = running;
+                o.metrics = Metrics {
+                    running_requests: Some(0),
+                    queued_requests: Some(0),
+                    ..Default::default()
+                };
+            } else {
+                o.phase = "ready".into();
+                o.running = cfg.reg.display(&plan.selected);
+                o.metrics.running_requests = Some(u64::from(self.busy.load(Ordering::SeqCst)));
+                o.metrics.queued_requests = Some(0);
+            }
         }
         o
     }
@@ -552,6 +582,105 @@ fn off_cancels_switch_and_preserves_last_good() -> Result<()> {
     ctl.advance(&ctl.observed(), false)?;
     ctl.advance(&ctl.observed(), false)?;
     assert_eq!(ctl.state.selected.context, "1M");
+    Ok(())
+}
+
+#[test]
+fn sleep_and_wake_release_and_restore_the_vram() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut ctl = controller(tmp.path())?;
+    ctl.start_basalt()?;
+    let asleep = ctl.manager.asleep.clone();
+    assert!(!asleep.load(Ordering::SeqCst));
+
+    // Releasing a ready model applies and flips the observed phase; the engine is idle.
+    let reply = ctl.submit(ctl.request("sleep"), &ctl.observed())?;
+    assert_eq!(reply["status"], "applied");
+    assert!(asleep.load(Ordering::SeqCst));
+    let observed = ctl.observed();
+    assert_eq!(observed.phase, "asleep");
+    assert_eq!(observed.running["sleepKind"], "checkpoint");
+    assert_eq!(observed.metrics.busy(), Some(false));
+
+    // Releasing an already released instance is a no-op, for both vocabularies.
+    assert_eq!(
+        ctl.submit(ctl.request("sleep"), &ctl.observed())?["status"],
+        "unchanged"
+    );
+    assert_eq!(
+        ctl.submit(ctl.request("unload"), &ctl.observed())?["status"],
+        "unchanged"
+    );
+
+    // Restoring works from asleep; waking an awake instance is a no-op.
+    assert_eq!(
+        ctl.submit(ctl.request("wake"), &ctl.observed())?["status"],
+        "applied"
+    );
+    assert!(!asleep.load(Ordering::SeqCst));
+    assert_eq!(ctl.observed().phase, "ready");
+    assert_eq!(
+        ctl.submit(ctl.request("wake"), &ctl.observed())?["status"],
+        "unchanged"
+    );
+
+    // `on` on a sleeping instance wakes it instead of restarting the unit.
+    ctl.submit(ctl.request("sleep"), &ctl.observed())?;
+    assert_eq!(
+        ctl.submit(ctl.request("on"), &ctl.observed())?["status"],
+        "applied"
+    );
+    assert!(!asleep.load(Ordering::SeqCst));
+    assert_eq!(*ctl.manager.jobs.lock().unwrap(), ["start"]);
+
+    // A busy engine refuses release unless interrupted.
+    ctl.manager.busy.store(true, Ordering::SeqCst);
+    assert_eq!(
+        ctl.submit(ctl.request("sleep"), &ctl.observed())
+            .unwrap_err()
+            .to_string(),
+        "BUSY"
+    );
+    ctl.manager.busy.store(false, Ordering::SeqCst);
+    assert_eq!(
+        ctl.submit(ctl.request("sleep"), &ctl.observed())?["status"],
+        "applied"
+    );
+
+    // A sleeping instance accepts lifecycle operations like a ready one: restart
+    // stops the unit and starts the plan afresh, waking the engine.
+    let restart = ctl.request("restart");
+    assert_eq!(
+        ctl.submit(restart.clone(), &ctl.observed())?["status"],
+        "accepted"
+    );
+    for _ in 0..4 {
+        ctl.advance(&ctl.observed(), false)?;
+    }
+    assert!(!asleep.load(Ordering::SeqCst));
+    assert_eq!(ctl.observed().phase, "ready");
+
+    // A stopped instance refuses both directions.
+    ctl.submit(ctl.request("off"), &ctl.observed())?;
+    ctl.advance(&ctl.observed(), false)?;
+    ctl.advance(&ctl.observed(), false)?;
+    assert_eq!(ctl.observed().phase, "stopped");
+    assert_eq!(
+        ctl.submit(ctl.request("wake"), &ctl.observed())
+            .unwrap_err()
+            .to_string(),
+        "INVALID_STATE"
+    );
+    assert_eq!(
+        ctl.submit(ctl.request("sleep"), &ctl.observed())
+            .unwrap_err()
+            .to_string(),
+        "INVALID_STATE"
+    );
+    assert_eq!(
+        *ctl.manager.jobs.lock().unwrap(),
+        ["start", "stop", "start", "stop"]
+    );
     Ok(())
 }
 

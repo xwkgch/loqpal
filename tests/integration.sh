@@ -131,6 +131,25 @@ reject PREFLIGHT_FAILED use fw strata
 test "$(wc -l <"$tmp/jobs")" = 1
 mv "$tmp/moved" "$tmp/cfg.json"
 echo 'PASS Basalt startup, busy and missing input'
+stage=sleep-wake-basalt
+touch "$tmp/busy"
+reject BUSY sleep
+reject BUSY sleep --interrupt
+rm "$tmp/busy"
+touch "$tmp/reject-501"
+reject ENGINE_UNSUPPORTED sleep
+rm "$tmp/reject-501"
+touch "$tmp/reject-503"
+reject 'ENGINE_REFUSED: 8192 MiB floor' sleep
+rm "$tmp/reject-503"
+check '.status=="applied"' sleep
+wait_for '.phase=="asleep" and .running.sleepKind=="checkpoint" and .busy==false'
+check '.status=="unchanged"' sleep
+check '.status=="unchanged"' unload
+check '.status=="applied"' wake
+wait_for '.phase=="ready" and .running.context=="1M"'
+check '.status=="unchanged"' wake
+echo 'PASS Basalt sleep/wake checkpoint cycle'
 stage=switch-to-strata
 touch "$tmp/hold-next"
 check '.status=="accepted"' use model qwen38-flash-udq4k --no-wait
@@ -148,6 +167,13 @@ wait_for '.phase=="ready" and .running.context=="512K" and .operation==null and 
 check '.status=="applied"' op "$op"
 test "$(wc -l <"$tmp/jobs")" = 3
 echo 'PASS Strata 512K after backend restart, no duplicate start'
+stage=sleep-wake-strata
+check '.status=="applied"' unload
+wait_for '.phase=="asleep" and .running.sleepKind=="process"'
+check '.status=="applied"' load
+wait_for '.phase=="ready" and .running.context=="512K"'
+check '.status=="unchanged"' load
+echo 'PASS Strata unload/load cycle'
 stage=context
 check_rotation
 rev=$("$BIN" status --json | jq -r .revision)

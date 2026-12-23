@@ -91,6 +91,7 @@ pub fn listed(models: &Value, alias: &str) -> bool {
     models["data"].as_array().is_some_and(|items| {
         items.iter().any(|m| {
             m["id"] == alias
+                && m["asleep"] != json!(true)
                 && !matches!(
                     m["status"]["value"]
                         .as_str()
@@ -99,6 +100,50 @@ pub fn listed(models: &Value, alias: &str) -> bool {
                 )
         })
     })
+}
+
+/// The engine control endpoint a VRAM verb maps to, per adapter. Basalt keeps a
+/// driver-checkpoint pair (/sleep, /wake) beside its process-level pair (/v1/unload,
+/// /v1/load); Strata only has the process-level pair, so both vocabulary sides land
+/// on the same endpoints there.
+pub fn control_target(adapter: &str, verb: &str, alias: &str) -> Result<(String, Value)> {
+    let (path, body) = match (adapter, verb) {
+        ("basalt-v1", "sleep") => ("/sleep", json!({})),
+        ("basalt-v1", "wake") => ("/wake", json!({})),
+        ("basalt-v1", "unload") => ("/v1/unload", json!({"model": alias})),
+        ("basalt-v1", "load") => ("/v1/load", json!({"model": alias})),
+        ("strata-v1", "sleep") | ("strata-v1", "unload") => ("/unload", json!({})),
+        ("strata-v1", "wake") | ("strata-v1", "load") => ("/load", json!({})),
+        _ => bail!("UNKNOWN_ADAPTER"),
+    };
+    Ok((path.to_string(), body))
+}
+
+/// Classify a 200 reply body of a control endpoint. The outcome feeds the operation
+/// record; the error is a stable loqpal code for anything the engines refuse with 200.
+pub fn control_reply(verb: &str, status: &str) -> Result<&'static str> {
+    let ok = match verb {
+        "sleep" => matches!(status, "asleep" | "unloaded"),
+        "unload" => matches!(status, "unloaded" | "not loaded"),
+        "wake" => matches!(status, "awake" | "loaded"),
+        "load" => matches!(status, "loaded" | "awake"),
+        _ => bail!("INVALID_COMMAND"),
+    };
+    if ok {
+        // "not loaded" on a release means the engine already let the card go.
+        return Ok(if status == "not loaded" {
+            "unchanged"
+        } else {
+            "applied"
+        });
+    }
+    if status == "unsupported" {
+        bail!("ENGINE_UNSUPPORTED");
+    }
+    if status == "busy" {
+        bail!("BUSY");
+    }
+    bail!("ENGINE_ERROR")
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -201,10 +246,77 @@ mod tests {
         ] {
             assert!(!listed(&json!({"data":[{"id":"m","status":status}]}), "m"));
         }
+        // A driver-checkpoint sleep keeps status "loaded"; only the flag says asleep.
+        let asleep = json!({"data":[{"id":"m","status":{"value":"loaded"},"asleep":true}]});
+        assert!(!listed(&asleep, "m"));
         for bad in ["0 trailing", "1.5", "-1", "Infinity", "1e100"] {
             let report = format!("basalt_requests_running{{model_name=\"m\"}} {bad}\nbasalt_requests_waiting{{model_name=\"m\"}} 0");
             assert_eq!(metrics("basalt-v1", "m", &report).busy(), None);
         }
+    }
+
+    #[test]
+    fn control_verbs_map_per_adapter() -> Result<()> {
+        assert_eq!(
+            control_target("basalt-v1", "sleep", "m")?,
+            ("/sleep".to_string(), json!({}))
+        );
+        assert_eq!(
+            control_target("basalt-v1", "wake", "m")?,
+            ("/wake".to_string(), json!({}))
+        );
+        assert_eq!(
+            control_target("basalt-v1", "unload", "m")?,
+            ("/v1/unload".to_string(), json!({"model":"m"}))
+        );
+        assert_eq!(
+            control_target("basalt-v1", "load", "m")?,
+            ("/v1/load".to_string(), json!({"model":"m"}))
+        );
+        for verb in ["sleep", "unload"] {
+            assert_eq!(
+                control_target("strata-v1", verb, "m")?,
+                ("/unload".to_string(), json!({}))
+            );
+        }
+        for verb in ["wake", "load"] {
+            assert_eq!(
+                control_target("strata-v1", verb, "m")?,
+                ("/load".to_string(), json!({}))
+            );
+        }
+        assert!(control_target("basalt-v1", "pause", "m").is_err());
+        assert!(control_target("other-v1", "sleep", "m").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn control_reply_classifies_engine_status() -> Result<()> {
+        assert_eq!(control_reply("sleep", "asleep")?, "applied");
+        assert_eq!(control_reply("wake", "awake")?, "applied");
+        assert_eq!(control_reply("unload", "unloaded")?, "applied");
+        assert_eq!(control_reply("unload", "not loaded")?, "unchanged");
+        assert_eq!(control_reply("load", "loaded")?, "applied");
+        // Cross-vocabulary answers are still answers: strata's /unload may report
+        // "unloaded" for sleep, basalt's /wake may cold-load and report "loaded".
+        assert_eq!(control_reply("sleep", "unloaded")?, "applied");
+        assert_eq!(control_reply("wake", "loaded")?, "applied");
+        assert_eq!(
+            control_reply("sleep", "unsupported")
+                .unwrap_err()
+                .to_string(),
+            "ENGINE_UNSUPPORTED"
+        );
+        assert_eq!(
+            control_reply("unload", "busy").unwrap_err().to_string(),
+            "BUSY"
+        );
+        assert_eq!(
+            control_reply("load", "weird").unwrap_err().to_string(),
+            "ENGINE_ERROR"
+        );
+        assert!(control_reply("pause", "asleep").is_err());
+        Ok(())
     }
 
     #[test]

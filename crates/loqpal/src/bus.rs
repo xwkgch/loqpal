@@ -85,7 +85,7 @@ fn tray_icons() -> &'static [ksni::Icon] {
                 reader.next_frame(&mut buf).expect("tray png frame");
                 // Source is RGBA8; ksni wants ARGB32 in network byte order.
                 let mut data = Vec::with_capacity(buf.len());
-                for px in buf.chunks_exact(4) {
+                for px in buf.as_chunks::<4>().0 {
                     data.extend([px[3], px[0], px[1], px[2]]);
                 }
                 ksni::Icon {
@@ -100,7 +100,7 @@ fn tray_icons() -> &'static [ksni::Icon] {
 
 fn icon_for(state: &str) -> Vec<ksni::Icon> {
     let name = match state {
-        "ready" => "idle",
+        "ready" | "asleep" => "idle",
         "starting" | "stopping" => "starting",
         "busy" => "busy",
         _ => "stopped",
@@ -133,10 +133,10 @@ impl ksni::Tray for Tray {
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         let phase = self.phase.clone();
         let rev = self.revision;
-        let command = if matches!(phase.as_str(), "ready" | "unhealthy" | "starting") {
-            "off"
-        } else {
-            "on"
+        let command = match phase.as_str() {
+            "ready" | "unhealthy" | "starting" => "off",
+            "asleep" => "wake",
+            _ => "on",
         };
         vec![
             ksni::menu::StandardItem::<Self> {
@@ -146,10 +146,10 @@ impl ksni::Tray for Tray {
             }
             .into(),
             ksni::menu::StandardItem::<Self> {
-                label: if command == "off" {
-                    "停止推理".into()
-                } else {
-                    "启动推理".into()
+                label: match command {
+                    "off" => "停止推理".into(),
+                    "wake" => "唤醒模型".into(),
+                    _ => "启动推理".into(),
                 },
                 enabled: !matches!(phase.as_str(), "unknown" | "stopping" | "conflict"),
                 activate: Box::new(move |tray| {

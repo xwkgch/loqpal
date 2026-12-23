@@ -32,19 +32,41 @@ class Service:
     pass
 
 
+# The released model: basalt signals it through the /v1/models asleep flag (its /health
+# stays loaded because the engine process lives on), strata through /health loaded=false.
+asleep = False
+
+
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
+    def _json(self, code, result):
+        body = json.dumps(result).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _key(self):
         key = self.holder.api_key
-        if isinstance(key, list):
-            key, = key
+        return key[0] if isinstance(key, list) else key
+
+    def do_GET(self):
+        key = self._key()
         if self.path == "/health":
             loading = loading_marker.exists()
-            result = dict(status="ok", api_key=bool(key), service=service, model=alias, loaded=not loading,
+            # Faithful split: a checkpointed basalt still reports loaded, an unloaded
+            # strata engine does not.
+            loaded = not loading and (service == "basalt" or not asleep)
+            result = dict(status="ok", api_key=bool(key), service=service, model=alias, loaded=loaded,
                           max_context=tokens, loading=loading)
         elif self.headers.get("Authorization") != ("Bearer " + key if key else None):
             return self.send_error(401)
         elif self.path == "/v1/models":
-            result = {"data": [{"id": alias}]}
+            row = {"id": alias}
+            if service == "basalt":
+                row["asleep"] = asleep
+            else:
+                row["status"] = {"value": "unloaded" if asleep else "loaded"}
+            result = {"data": [row]}
         elif self.path == "/metrics?format=prometheus":
             labels = '{model_name="' + alias + '"}'
             busy = int(Path(os.environ["TEST_ROOT"], "busy").exists())
@@ -59,6 +81,47 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_POST(self):
+        global asleep
+        key = self._key()
+        if self.headers.get("Authorization") != ("Bearer " + key if key else None):
+            return self.send_error(401)
+        # Both engines refuse control without a JSON content type (CSRF guard).
+        if not self.headers.get("Content-Type", "").startswith("application/json"):
+            return self._json(415, {"error": {"message": "send application/json"}})
+        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            req = json.loads(self.rfile.read(length) or b"{}")
+        except ValueError:
+            return self._json(400, {"error": {"message": "send a JSON object"}})
+        if not isinstance(req, dict):
+            return self._json(400, {"error": {"message": "send a JSON object"}})
+        path = self.path.split("?")[0]
+        routes = (["/sleep", "/wake", "/v1/unload", "/v1/load"] if service == "basalt"
+                  else ["/unload", "/load"])
+        if path not in routes:
+            return self.send_error(404)
+        if path in ("/v1/unload", "/v1/load") and req.get("model") not in (None, alias):
+            return self._json(404, {"error": {"message": "model not found"}})
+        busy = int(Path(os.environ["TEST_ROOT"], "busy").exists())
+        releasing = path in ("/sleep", "/unload", "/v1/unload")
+        if busy and releasing:
+            return self._json(409, {"status": "busy"})
+        # Refusal triggers for the control error mapping: a driver without checkpoint
+        # support, and the pre-checkpoint RAM floor.
+        if releasing and Path(os.environ["TEST_ROOT"], "reject-501").exists():
+            return self._json(501, {"status": "unsupported"})
+        if releasing and Path(os.environ["TEST_ROOT"], "reject-503").exists():
+            return self._json(503, {"status": "no ram", "reason": "8192 MiB floor"})
+        if releasing:
+            asleep = True
+            status = "asleep" if path == "/sleep" else "unloaded"
+        else:
+            asleep = False
+            status = "awake" if path == "/wake" else "loaded"
+        return self._json(200, {"status": status})
+
     def log_message(self, *_args):
         pass
 

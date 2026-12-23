@@ -54,11 +54,16 @@ if adapter == 'basalt-v1':
     svc.vision = None
     svc.dialect = SimpleNamespace(supported_efforts=lambda: [])
     svc.load_progress = lambda: None
+    svc.reasoning_entry = lambda: {"supported_efforts": [], "default_effort": None}
+    svc.kv_formats = None
+    svc.card = None
     router = Mock(spec=Router)
     router.registering = False
     router.shared = server.Shared(None)
     router.shown.return_value = svc
     router.swap_status.return_value = {}
+    router.extra_fields.return_value = {}
+    router.peaks = prom.Peaks()
     router.services = [svc]
     router.models.return_value = [Service.model_entry(svc)]
     router.metrics.return_value = metrics
@@ -89,7 +94,20 @@ def get(route, auth=key, rotate=None):
     request = handler.__new__(handler)
     auth_header = f"Authorization: Bearer {auth}\r\n" if auth else ""
     wire = f"GET {route} HTTP/1.0\r\nHost: 127.0.0.1\r\n{auth_header}\r\n"
-    request.rfile = io.BytesIO(wire.encode())
+    # The installed basalt wraps rfile in a deadline reader whose parse_request
+    # finally touches rfile.raw.deadline; __new__ skips the real setup().
+    class Body(io.BytesIO):
+        deadline = None
+
+    class Rfile:
+        def __init__(self, body):
+            self.raw = body
+            self._body = body
+
+        def __getattr__(self, name):
+            return getattr(self._body, name)
+
+    request.rfile = Rfile(Body(wire.encode()))
     request.client_address = ("127.0.0.1", 8000)
     request.connection = Mock()
     request.wfile = io.BytesIO()

@@ -160,6 +160,9 @@ pub struct Plan {
 pub enum HealthReport {
     Ready(Value),
     Mismatch(Value),
+    /// The server is alive but the model let its VRAM go: a Basalt driver checkpoint
+    /// ("checkpoint") or a stopped engine process ("process"), Strata's unload.
+    Asleep(Value),
 }
 
 fn stamp(path: &str) -> Result<String> {
@@ -487,7 +490,129 @@ impl Plan {
         );
         let health: Value = serde_json::from_str(&self.get(run, "/health", false)?)?;
         ensure!(Unit::read(UNIT)?.same(run), "OWNER_CHANGED");
-        self.report(&health)
+        // An unloaded model answers loaded=false on /health itself: Strata's engine,
+        // or a Basalt whose engine process was stopped. A (re)load in flight reports
+        // loading=true and stays a failed health check instead.
+        if health["status"] == "ok" && health["loaded"] == false && health["loading"] != true {
+            return Ok(HealthReport::Asleep(self.sleeping(&health, "process")?));
+        }
+        match self.report(&health)? {
+            // Basalt keeps /health loaded while the driver checkpoint holds the model
+            // asleep; only its /v1/models row carries the flag (and the unloaded status
+            // after a process unload). A failed models fetch must not flip a ready model
+            // unhealthy: fail open to Ready, and the next probe re-checks.
+            HealthReport::Ready(running) if self.adapter == "basalt-v1" => {
+                let row = self
+                    .get(run, "/v1/models", true)
+                    .ok()
+                    .and_then(|body| serde_json::from_str::<Value>(&body).ok())
+                    .and_then(|v| v["data"].as_array().cloned())
+                    .and_then(|rows| rows.into_iter().find(|m| m["id"] == self.alias));
+                match row {
+                    Some(row) if row["asleep"] == true => {
+                        Ok(HealthReport::Asleep(self.sleeping(&health, "checkpoint")?))
+                    }
+                    Some(row)
+                        if row["status"]["value"] == "unloaded" || row["status"] == "unloaded" =>
+                    {
+                        Ok(HealthReport::Asleep(self.sleeping(&health, "process")?))
+                    }
+                    _ => Ok(HealthReport::Ready(running)),
+                }
+            }
+            other => Ok(other),
+        }
+    }
+
+    fn sleeping(&self, _health: &Value, kind: &str) -> Result<Value> {
+        let require_key = !self.api_key()?.is_empty();
+        Ok(
+            json!({"framework":self.framework,"model":self.selected.model,"alias":self.alias,
+            "maxContext":self.tokens,"context":self.selected.context,"mismatch":false,
+            "apiKeyRequired":require_key,"sleepKind":kind}),
+        )
+    }
+
+    /// POST to an engine control endpoint (sleep/wake/unload/load). The engines decide
+    /// admission; loqpal gated busy activity before calling. Generous timeouts cover the
+    /// engines' own grace periods: a driver checkpoint or an engine stop on the way out,
+    /// a full reload on the way back.
+    pub fn post_control(
+        &self,
+        run: &str,
+        path: &str,
+        body: &Value,
+        timeout: Duration,
+    ) -> Result<Value> {
+        let agent = ureq::AgentBuilder::new()
+            .redirects(0)
+            .timeout(timeout)
+            .build();
+        let url = format!("http://127.0.0.1:{}{path}", self.port());
+        let current = Unit::read(UNIT)?;
+        ensure!(
+            current.same(run) && owner(self.port(), &current)? == "managed",
+            "OWNER_CHANGED"
+        );
+        let key = self.api_key()?;
+        let payload = serde_json::to_vec(body)?;
+        let mut req = agent.post(&url).set("Content-Type", "application/json");
+        if !key.is_empty() {
+            req = req.set("Authorization", &format!("Bearer {key}"));
+        }
+        let response = match req.send_bytes(&payload) {
+            Ok(response) => response,
+            Err(ureq::Error::Status(code, response)) => {
+                let mut text = String::new();
+                let _ = response.into_reader().take(4096).read_to_string(&mut text);
+                let reason = serde_json::from_str::<Value>(text.trim())
+                    .ok()
+                    .and_then(|v| {
+                        v["error"]["message"]
+                            .as_str()
+                            .or(v["reason"].as_str())
+                            .or(v["message"].as_str())
+                            .or(v["status"].as_str())
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_default();
+                match code {
+                    401 | 403 => bail!("AUTH_REJECTED"),
+                    409 | 429 => bail!("BUSY"),
+                    501 => bail!("ENGINE_UNSUPPORTED"),
+                    503 if reason.is_empty() => bail!("ENGINE_REFUSED"),
+                    503 => bail!("ENGINE_REFUSED: {reason}"),
+                    _ => bail!("ENGINE_ERROR_{code}"),
+                }
+            }
+            // Stable codes for the transport failures a long control call can hit:
+            // the restore timeout (a cold reload outlasting the budget) and anything
+            // that makes the engine unreachable mid-operation. ureq carries the io
+            // error as the transport's source.
+            Err(ureq::Error::Transport(e)) => {
+                use std::error::Error as StdError;
+                let timed_out = e
+                    .source()
+                    .and_then(|s| s.downcast_ref::<std::io::Error>())
+                    .is_some_and(|io| io.kind() == std::io::ErrorKind::TimedOut);
+                if timed_out {
+                    bail!("ENGINE_TIMEOUT")
+                }
+                bail!("ENGINE_UNREACHABLE")
+            }
+        };
+        ensure!(
+            response.status() == 200,
+            "ENGINE_ERROR_{}",
+            response.status()
+        );
+        let mut body = String::new();
+        response
+            .into_reader()
+            .take(65_537)
+            .read_to_string(&mut body)?;
+        ensure!(body.len() <= 65_536, "RESPONSE_TOO_LARGE");
+        serde_json::from_str(&body).context("INVALID_ENGINE_REPLY")
     }
 
     pub(super) fn report(&self, h: &Value) -> Result<HealthReport> {
@@ -512,10 +637,13 @@ impl Plan {
     }
 
     fn check_health(&self, run: &str) -> Result<()> {
-        ensure!(
-            matches!(self.inspect(run)?, HealthReport::Ready(_)),
-            "MODEL_MISMATCH"
-        );
+        match self.inspect(run)? {
+            HealthReport::Ready(_) => {}
+            // A released model is not a wrong model: report it distinctly so a failed
+            // proxy start says "wake the model", not "the instance is wrong".
+            HealthReport::Asleep(_) => bail!("MODEL_ASLEEP"),
+            HealthReport::Mismatch(_) => bail!("MODEL_MISMATCH"),
+        }
         let v: Value = serde_json::from_str(&self.get(run, "/v1/models", true)?)?;
         ensure!(core::listed(&v, &self.alias), "MODEL_NOT_AVAILABLE");
         ensure!(Unit::read(UNIT)?.same(run), "OWNER_CHANGED");
@@ -598,7 +726,9 @@ impl Plan {
             upstream: format!("http://127.0.0.1:{}", self.port()),
         };
         // Run the native proxy in-process; the service main process is the server.
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
         rt.block_on(mt::serve(cfg))
     }
 }

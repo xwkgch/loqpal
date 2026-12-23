@@ -144,7 +144,9 @@ fn measure_bbox(source: &Path) -> Option<(u32, u32, u32, u32)> {
     let err = String::from_utf8_lossy(&out.stderr);
     let (mut minx, mut miny, mut maxx, mut maxy) = (u32::MAX, u32::MAX, 0, 0);
     for line in err.lines() {
-        let Some(i) = line.find("crop=") else { continue };
+        let Some(i) = line.find("crop=") else {
+            continue;
+        };
         let mut it = line[i + 5..]
             .split(|c: char| !c.is_ascii_digit() && c != ':')
             .filter(|s| !s.is_empty());
@@ -189,7 +191,9 @@ fn bounds_crop([lo, hi]: [u32; 2]) -> (u32, u32, u32, u32) {
     let left = lo.saturating_sub(3);
     let right = (hi + 4).min(640);
     let w = (right - left).max(240);
-    let x = 200u32.min(640 - w).clamp(right.saturating_sub(w), left.min(640 - w));
+    let x = 200u32
+        .min(640 - w)
+        .clamp(right.saturating_sub(w), left.min(640 - w));
     let h = ((w * 3).div_ceil(2)).min(360);
     let y = 360u32.saturating_sub(h);
     (x, y, w, h)
@@ -404,7 +408,9 @@ mod tests {
             let selected = all.values().filter(|a| a.phase <= limit);
             assert_eq!(selected.clone().count(), expected);
             assert_eq!(
-                selected.map(|a| filter(bounds_crop(a.bounds), &a.tier).3).sum::<u32>(),
+                selected
+                    .map(|a| filter(bounds_crop(a.bounds), &a.tier).3)
+                    .sum::<u32>(),
                 count
             );
         }

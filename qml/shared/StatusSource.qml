@@ -25,7 +25,7 @@ QtObject {
     readonly property bool changing: submitting || !!snapshot?.operation || !!operationId
     readonly property string phaseLabel: ({
         offline:"后端失联",stopped:"休息中",starting:"加载中",stopping:"停止中",ready:"运行中",
-        conflict:"端口冲突",unknown:"状态未知",failed:"启动失败",unhealthy:"服务异常"
+        asleep:"已睡眠",conflict:"端口冲突",unknown:"状态未知",failed:"启动失败",unhealthy:"服务异常"
     })[phase] || phase
 
     function disconnected() {

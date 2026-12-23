@@ -57,16 +57,16 @@ QtObject {
         return role("idle")
     }
     function click() {
-        if (!connected || !["stopped","ready"].includes(previous)) return
+        if (!connected || !["stopped","ready","asleep"].includes(previous)) return
         clickUntil = now() + 3400
-        clickAction = previous === "stopped" ? role("wake") : choose(scene?.roles?.click)
+        clickAction = previous === "ready" ? choose(scene?.roles?.click) : role("wake")
         evaluate()
     }
     function evaluate() {
         const t = now()
         const phase = connected ? snapshot?.phase || "unknown" : "offline"
         if (t < entered || phase !== previous) {
-            celebrate = previous === "starting" && phase === "ready"
+            celebrate = (previous === "starting" || previous === "asleep") && phase === "ready"
             bow = celebrate && random() < 0.05 && valid(scene?.roles?.bow).length > 0
             yawn = previous !== "" && previous !== "offline" && phase === "stopped"
             previous = phase
@@ -83,6 +83,10 @@ QtObject {
         }
         if (phase === "starting") {
             action = elapsed < 45000 ? role("start") : role("slow", Math.floor((elapsed - 45000)/8000))
+            return
+        }
+        if (phase === "asleep") {
+            action = t < clickUntil ? clickAction : role("sleep")
             return
         }
         if (phase !== "ready") {action = role("error"); return}

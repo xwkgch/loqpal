@@ -24,14 +24,20 @@ Running `loqpal` without arguments displays status. Use `loqpal --help` for the 
 |---|---|
 | `loqpal status` | Inspect the selected and running model, metrics and diagnostics |
 | `loqpal status --offline` | Read the selection on disk. Runtime status is unknown |
-| `loqpal on` | Start the selected model. A ready instance keeps running |
+| `loqpal on` | Start the selected model. A ready instance keeps running; a sleeping one is woken |
 | `loqpal off` | Cancel any pending switch and stop the managed service. This may interrupt requests |
+| `loqpal sleep` | Puts the current model to sleep and releases VRAM while the service stays alive. Basalt uses a driver checkpoint that keeps the process, sessions and expert placement, holding the card until an explicit `wake`; Strata unloads the engine and the next request triggers a seconds-long reload |
+| `loqpal wake` | Wakes a sleeping model and restores VRAM. Basalt restores from the in-memory checkpoint, or reloads when the engine process was unloaded; Strata reloads |
+| `loqpal unload` | Ends the engine process to release VRAM and keeps the service. Basalt uses `/v1/unload`; Strata matches `sleep` |
+| `loqpal load` | Reloads the model. Basalt uses `/v1/load`; Strata matches `wake` |
 | `loqpal restart` | Restart a running managed instance |
 | `loqpal reload` | Validate and accept manual edits to settings and the model catalog while keeping the current instance |
 | `loqpal apply` | Apply the accepted configuration and selection to the running instance |
 | `loqpal restore` | Start the last successful plan if the configuration and inputs still match |
 | `loqpal log` | Show the last 60 inference log entries and follow new ones. Exit with Ctrl+C |
 | `loqpal serve --no-tray` | Run the controller in the foreground. Omit `--no-tray` for a tray icon. Only one controller can run per session |
+
+While a model sleeps, the status phase is `asleep` and the desktop widget shows a sleep button left of the power button; pressing it sleeps or wakes according to the current engine. `sleep`/`wake` and `unload`/`load` are two vocabularies for the same operation: on Basalt, `sleep` uses a driver checkpoint (restored in seconds, holding the card until an explicit `wake`) while `unload` ends the engine process (a fuller release; restoring needs a reload); on Strata both pairs hit the same endpoints, and unloading does not hold the card: the first request triggers a seconds-long reload. Sleeping does not interrupt in-flight requests (both engines refuse); use `loqpal off` to reclaim VRAM immediately.
 
 `loqpal use` resolves an ID, label or unique substring. Specify `fw`, `model` or `ctx` to resolve ambiguity. When stopped, the service only saves the selection. While running, it attempts to switch immediately unless you pass `--next`. Choose the commands you need from this example.
 

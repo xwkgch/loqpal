@@ -2,6 +2,7 @@
 use crate::{assets, runtime::*, storage::*};
 use anyhow::{bail, ensure, Context, Result};
 use loqpal_core::{
+    control_reply, control_target,
     lifecycle::{transition, Observation, Transition},
     valid_id, Metrics, Selection,
 };
@@ -190,6 +191,31 @@ fn observe(p: &Paths, c: &Config, s: &State) -> Observed {
                     o.running = actual;
                     o.degraded.push("MODEL_MISMATCH".into());
                 }
+                Ok(HealthReport::Asleep(running)) => {
+                    o.phase = "asleep".into();
+                    o.running = running;
+                    // A released model runs nothing and its engine answers no requests:
+                    // report idle activity instead of scraping Prometheus, whose counters
+                    // describe the (stopped or checkpointed) engine process. Known limit:
+                    // a strata model caught mid lazy-load (a request re-triggered the
+                    // engine after an unload) also reads loaded=false here, so the phase
+                    // says asleep for the seconds of that load; strata exposes no loading
+                    // flag on the endpoints loqpal probes. Gating stays safe: releasing is
+                    // a no-op while asleep and a switch or restart stops the unit like
+                    // `off` would.
+                    o.metrics = Metrics {
+                        running_requests: Some(0),
+                        queued_requests: Some(0),
+                        ..Default::default()
+                    };
+                    o.sampled = Some(wall_ms());
+                    o.sampled_uptime = uptime_ms().ok();
+                    if !Unit::read(UNIT).is_ok_and(|x| x.same(&u.invocation)) {
+                        o.phase = "unknown".into();
+                        o.running = Value::Null;
+                        o.metrics = Metrics::default();
+                    }
+                }
                 Ok(HealthReport::Ready(running)) => {
                     o.phase = "ready".into();
                     o.running = running;
@@ -268,9 +294,17 @@ trait Supervisor {
     fn group_empty(&self, path: &str) -> bool;
     fn job(&mut self, action: &str) -> Result<()>;
     fn gpu(&self) -> Value;
+    /// Hand a VRAM control verb (sleep/wake/unload/load) to the running engine and
+    /// report the operation status it settled on ("applied" or "unchanged").
+    fn engine_action(&self, plan: &Plan, run: &str, verb: &str) -> Result<&'static str>;
 }
 
 struct Systemd;
+
+// A driver checkpoint or an engine stop needs the engines' own grace periods; a
+// reload on the way back may take as long as a cold start (ready_timeout_s plus slack).
+const ENGINE_RELEASE_TIMEOUT_S: u64 = 300;
+const ENGINE_RESTORE_TIMEOUT_S: u64 = 660;
 
 impl Supervisor for Systemd {
     fn observe(&self, p: &Paths, cfg: &Config, state: &State) -> Observed {
@@ -290,6 +324,17 @@ impl Supervisor for Systemd {
     }
     fn gpu(&self) -> Value {
         gpu()
+    }
+    fn engine_action(&self, plan: &Plan, run: &str, verb: &str) -> Result<&'static str> {
+        let (path, body) = control_target(&plan.adapter, verb, &plan.alias)?;
+        let timeout = Duration::from_secs(if matches!(verb, "wake" | "load") {
+            ENGINE_RESTORE_TIMEOUT_S
+        } else {
+            ENGINE_RELEASE_TIMEOUT_S
+        });
+        let reply = plan.post_control(run, &path, &body, timeout)?;
+        let status = reply["status"].as_str().unwrap_or_default();
+        control_reply(verb, status)
     }
 }
 
@@ -418,6 +463,43 @@ impl<M: Supervisor> Controller<M> {
                 replacement = Some(c);
                 status = "applied";
             }
+            "sleep" | "wake" | "unload" | "load" => {
+                ensure!(!o.unit.active_state.is_empty(), "SYSTEMD_UNAVAILABLE");
+                ensure!(o.owner != "external", "PORT_CONFLICT");
+                ensure!(
+                    o.owner != "unknown" && o.phase != "unknown",
+                    "OWNER_UNKNOWN"
+                );
+                let releasing = matches!(r.command.as_str(), "sleep" | "unload");
+                if releasing {
+                    if o.phase == "asleep" {
+                        status = "unchanged";
+                    } else {
+                        ensure!(o.phase == "ready", "INVALID_STATE");
+                        if !r.interrupt {
+                            ensure!(
+                                o.fresh(self.cfg.settings.probe.stale_ms),
+                                "ACTIVITY_UNKNOWN"
+                            );
+                            match o.metrics.busy() {
+                                Some(false) => {}
+                                Some(true) => bail!("BUSY"),
+                                None => bail!("ACTIVITY_UNKNOWN"),
+                            }
+                        }
+                        let run = o.unit.invocation.clone();
+                        let plan = Plan::active(&self.p)?;
+                        status = self.manager.engine_action(&plan, &run, &r.command)?;
+                    }
+                } else if o.phase == "ready" {
+                    status = "unchanged";
+                } else {
+                    ensure!(o.phase == "asleep", "INVALID_STATE");
+                    let run = o.unit.invocation.clone();
+                    let plan = Plan::active(&self.p)?;
+                    status = self.manager.engine_action(&plan, &run, &r.command)?;
+                }
+            }
             "use" | "on" | "apply" | "restart" | "restore" => {
                 ensure!(
                     self.p.load()?.version() == s.version && self.cfg.version() == s.version,
@@ -439,6 +521,13 @@ impl<M: Supervisor> Controller<M> {
                     }
                 } else if cmd == "on" && o.phase == "ready" {
                     status = "unchanged";
+                } else if cmd == "on" && o.phase == "asleep" {
+                    // Bringing a sleeping instance back is a wake, not a restart:
+                    // the server, its sessions and its learned placement survive.
+                    ensure!(o.owner != "external", "PORT_CONFLICT");
+                    let run = o.unit.invocation.clone();
+                    let plan = Plan::active(&self.p)?;
+                    status = self.manager.engine_action(&plan, &run, "wake")?;
                 } else {
                     ensure!(o.owner != "external", "PORT_CONFLICT");
                     ensure!(
@@ -448,6 +537,12 @@ impl<M: Supervisor> Controller<M> {
                     ensure!(
                         stopped
                             || o.phase == "ready"
+                            // A sleeping instance is a valid quiescent running state:
+                            // switching or restarting it stops the unit and starts the
+                            // plan exactly as from ready. Its synthesized idle metrics
+                            // pass the busy gate; a strata model caught mid lazy-load is
+                            // interrupted like any `off` would.
+                            || o.phase == "asleep"
                             || (cmd == "restore" && o.phase == "unhealthy"),
                         "INVALID_STATE"
                     );

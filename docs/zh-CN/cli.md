@@ -24,14 +24,20 @@
 |---|---|
 | `loqpal status` | 查看已选档位、实际运行信息、指标和诊断 |
 | `loqpal status --offline` | 只读磁盘选档，无法确认运行状态 |
-| `loqpal on` | 启动当前选档。已有就绪实例时保留该实例 |
+| `loqpal on` | 启动当前选档。已有就绪实例时保留该实例，睡眠实例则唤醒 |
 | `loqpal off` | 取消进行中的切换并停止受管实例，可能中断请求 |
+| `loqpal sleep` | 让当前模型睡眠并释放显存，服务保持存活。Basalt 经驱动检查点，保留进程、会话与专家放置，保持让卡直到显式 `wake`；Strata 卸载引擎，下一个请求会触发秒级重新加载 |
+| `loqpal wake` | 唤醒睡眠的模型并恢复显存。Basalt 从内存检查点恢复，引擎进程曾被卸载时改为重新加载；Strata 重新加载 |
+| `loqpal unload` | 结束引擎进程释放显存并保留服务。Basalt 走 `/v1/unload`；Strata 同 `sleep` |
+| `loqpal load` | 重新加载模型。Basalt 走 `/v1/load`；Strata 同 `wake` |
 | `loqpal restart` | 重新启动当前受管实例 |
 | `loqpal reload` | 校验并接受手工编辑的设置与模型目录，保留当前实例 |
 | `loqpal apply` | 对运行中的实例应用已接受的配置和选档 |
 | `loqpal restore` | 如果输入文件和配置仍匹配，启动最近一次成功的运行计划 |
 | `loqpal log` | 显示最近 60 条推理日志并跟踪，Ctrl+C 退出 |
 | `loqpal serve --no-tray` | 前台运行控制器，省略 `--no-tray` 可显示托盘。同一会话只运行一个控制器 |
+
+模型睡眠时状态相位为 `asleep`，桌面部件在电源按钮左侧显示睡眠按钮，按下即按当前引擎睡眠或唤醒。`sleep`/`wake` 与 `unload`/`load` 是同一操作的两种词汇：Basalt 上 `sleep` 走驱动检查点（秒级恢复，并保持让卡直到显式 `wake`），`unload` 结束引擎进程（释放更彻底，恢复需重新加载）；Strata 上两组端点相同，卸载不保持让卡，首个请求会触发秒级重新加载。睡眠不会中断在途请求（两个引擎都会拒绝），需要立即收回显存请用 `loqpal off`。
 
 `loqpal use` 按 ID、名称或唯一子串选择目标。显式指定 `fw`、`model`、`ctx` 可消除歧义。服务停止时只保存选项。运行中默认尝试应用，`--next` 只保存，适合推理期间预选。以下示例逐条选用。
 

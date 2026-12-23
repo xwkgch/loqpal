@@ -77,6 +77,14 @@ enum Cmd {
     On,
     /// 停止受管实例并中断未完成请求
     Off,
+    /// 让模型睡眠并释放显存，服务保持存活（Basalt 驱动检查点 / Strata 卸载引擎）
+    Sleep,
+    /// 唤醒睡眠的模型并恢复显存（Basalt 检查点恢复 / Strata 重新加载）
+    Wake,
+    /// 结束引擎进程释放显存并保留服务（Basalt /v1/unload，Strata 同 sleep）
+    Unload,
+    /// 重新加载模型（Basalt /v1/load，Strata 同 wake）
+    Load,
     /// 重启受管实例
     Restart,
     /// 恢复最近一次可重建的成功档位
@@ -357,6 +365,10 @@ async fn dispatch(cli: &Cli, conn: &zbus::Connection, snapshot: Value) -> Result
         }
         Some(Cmd::On) => "on",
         Some(Cmd::Off) => "off",
+        Some(Cmd::Sleep) => "sleep",
+        Some(Cmd::Wake) => "wake",
+        Some(Cmd::Unload) => "unload",
+        Some(Cmd::Load) => "load",
         Some(Cmd::Restart) => "restart",
         Some(Cmd::Apply) => "apply",
         Some(Cmd::Restore) => "restore",
@@ -406,6 +418,34 @@ fn run(cli: &Cli) -> Result<Value> {
         .block_on(remote(cli, &p))
 }
 
+/// A remedy for the failure codes an operator is likely to hit, printed next to the
+/// code so a refusal says what to do about it.
+fn hint(code: &str) -> Option<&'static str> {
+    if code.starts_with("ENGINE_REFUSED") {
+        return Some("引擎拒绝了控制请求（如恢复时显存不足，或模型经 sleep 让卡、需 loqpal wake 恢复）。loqpal status 查看占用，稍后重试");
+    }
+    if code.starts_with("ENGINE_UNREACHABLE") {
+        return Some("引擎服务不可达。检查 journalctl --user -u loqpal-server.service 与引擎日志，或 loqpal restart 重启实例");
+    }
+    Some(match code {
+        "LAUNCH_FAILED" => "引擎进程在就绪前退出。原因看 journalctl --user -u loqpal-server.service -n 50，以及引擎自己的日志",
+        "READY_TIMEOUT" => "引擎在限时内未就绪。看服务日志与引擎日志；GPU 被外部进程占用时先释放，再 loqpal restart 重试",
+        "PORT_CONFLICT" => "端口被 loqpal 之外的进程占用。停止那个进程后重试，或用 loqpal set 修改端口",
+        "INVALID_STATE" => "服务单元处于未完成或异常的状态，命令被状态机拒绝。systemctl --user list-jobs 查看，卡住的作业用 systemctl --user cancel <JOB> 取消，或 loqpal restore 回滚",
+        "RELOAD_REQUIRED" => "registry/settings 配置已变更。先运行 loqpal reload 接受新配置，再重试原命令",
+        "OP_IN_PROGRESS" | "BUSY" => "有操作正在进行或服务繁忙。loqpal status 查看；确认可中断时给命令加 --interrupt",
+        "INPUT_CHANGED" => "启动输入与已接受的记录不一致。运行 loqpal restart 重新接受当前状态",
+        "RESTORE_INPUT_CHANGED" => "上次成功启动以来输入已变化，无法原样回滚。用 loqpal on 启动当前状态",
+        "NOT_RUNNING" => "服务未运行。用 loqpal on 启动",
+        "NO_RESTORE_PLAN" => "没有可回滚的成功记录。用 loqpal on 启动当前状态",
+        "ACTIVITY_UNKNOWN" => "活动状态未知（指标缺失或陈旧）。loqpal status 查看；确认可中断时给命令加 --interrupt",
+        "ENGINE_TIMEOUT" => "引擎恢复超时（重新加载未在限时内完成）。loqpal status 查看；GPU 被外部占用时先释放再重试",
+        "ENGINE_UNSUPPORTED" => "引擎或驱动不支持该操作（Basalt 睡眠需要 Linux 与支持检查点的 CUDA 驱动）。改用 loqpal unload/load，或 loqpal off 停止服务",
+        "MODEL_ASLEEP" => "模型正在睡眠。先用 loqpal wake 唤醒（推理与翻译代理都需要清醒的模型），或用 loqpal off 停止服务",
+        _ => return None,
+    })
+}
+
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
@@ -436,8 +476,30 @@ fn main() -> ExitCode {
     };
     let result = run(&cli);
     let value = match result {
-        Ok(v) => v,
-        Err(e) => json!({"ok":false,"code":e.to_string()}),
+        Ok(v) => {
+            // Controller-side refusals arrive as ok=false values over D-Bus; give them
+            // the same remedy hints a local failure gets.
+            if v["ok"] == false {
+                let code = v["code"].as_str().unwrap_or_default();
+                match hint(code) {
+                    Some(h) if v["message"].is_null() => {
+                        let mut v = v;
+                        v["message"] = json!(h);
+                        v
+                    }
+                    _ => v,
+                }
+            } else {
+                v
+            }
+        }
+        Err(e) => {
+            let code = e.to_string();
+            match hint(&code) {
+                Some(h) => json!({"ok":false,"code":code,"message":h}),
+                None => json!({"ok":false,"code":code}),
+            }
+        }
     };
     let failed = value["ok"] == false;
     if cli.json {
