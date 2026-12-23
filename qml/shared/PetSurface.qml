@@ -76,8 +76,16 @@ Item {
                 "%" + (compact ? "" : " · 显存 " + vram)
         }
         if (phase === "starting") return '<font color="#ffd76e">●</font> 唤醒中…(模型加载中, 约30秒)'
+        if (phase === "waking") return '<font color="#ffd76e">●</font> 唤醒中 · 恢复显存…'
         if (phase === "stopping") return '<font color="#ffd76e">●</font> 停止中…'
-        if (phase === "asleep") return '<font color="#99ffffff">●</font> 已睡眠 · 显存已释放'
+        if (phase === "asleep") {
+            // Distinguish the two released states: sleep moved VRAM into memory
+            // (checkpoint, seconds to restore); hibernate freed VRAM and memory
+            // (engine process ended, restoring needs a reload).
+            return '<font color="#99ffffff">●</font> ' + (current?.sleepKind === "checkpoint"
+                ? "已睡眠 · 显存已转入内存（秒级恢复）"
+                : "已休眠 · 显存与内存已释放（恢复需重载）")
+        }
         if (phase === "failed" || phase === "unhealthy") return '<font color="#ff8faf">●</font> 出错了(⚙看日志)'
         if (phase === "stopped") return '<font color="#99ffffff">●</font> 已休息'
         if (phase === "conflict") return '<font color="#89dceb">●</font> 外部服务占用端口'
@@ -101,7 +109,14 @@ Item {
 
     component PetButton: Basic.AbstractButton {
         id: pb
-        implicitWidth: 26
+        // Filled glyph while the button's function is in effect; hollow
+        // (dimmed) while it is not. Emoji have no outline variant, so one
+        // opacity language covers monochrome glyphs and emoji alike.
+        property bool filled: true
+        // A bundled monochrome icon (icons/README.md) replaces the text glyph
+        // when set, so every button renders at one exact size.
+        property url iconSource
+        implicitWidth: 22
         implicitHeight: 24
         hoverEnabled: true
         HoverHandler {cursorShape: Qt.PointingHandCursor}
@@ -113,30 +128,59 @@ Item {
             Behavior on color {ColorAnimation {duration: 140}}
         }
         contentItem: Item {
+            Image {
+                anchors.centerIn: parent
+                visible: pb.iconSource.toString() !== ""
+                source: pb.iconSource
+                width: 16
+                height: 16
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                opacity: pb.filled ? 1 : 0.4
+            }
             Text {
                 anchors.centerIn: parent
+                visible: pb.iconSource.toString() === ""
                 text: pb.text
                 font: pb.font
                 color: "white"
                 style: Text.Raised
                 styleColor: Qt.rgba(0,0,0,0.5)
+                opacity: pb.filled ? 1 : 0.4
             }
         }
     }
     readonly property int menuRowHeight: height < 156 ? 25 : 30
     component GearItem: Basic.MenuItem {
         id: entry
+        property url iconSource
         implicitHeight: surface.menuRowHeight
         leftPadding: 3
         indicator: null
-        contentItem: Text {
-            text: entry.text
-            color: "white"
-            opacity: entry.enabled ? 1 : 0.55
-            font.pointSize: 9
-            verticalAlignment: Text.AlignVCenter
-            style: Text.Raised
-            styleColor: Qt.rgba(0,0,0,0.55)
+        contentItem: RowLayout {
+            spacing: 6
+            Image {
+                visible: entry.iconSource.toString() !== ""
+                Layout.alignment: Qt.AlignVCenter
+                source: entry.iconSource
+                Layout.preferredWidth: 12
+                Layout.preferredHeight: 12
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
+                opacity: entry.enabled ? 1 : 0.55
+            }
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                text: entry.text
+                color: "white"
+                opacity: entry.enabled ? 1 : 0.55
+                font.pointSize: 9
+                verticalAlignment: Text.AlignVCenter
+                style: Text.Raised
+                styleColor: Qt.rgba(0,0,0,0.55)
+            }
         }
         background: Rectangle {
             radius: 7
@@ -277,27 +321,53 @@ Item {
                     id: btnPair
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
+                    spacing: 0
                     PetButton {
+                        id: sleepButton
                         objectName: "sleep"
                         readonly property bool sleeping: surface.source.phase === "asleep"
-                        text: sleeping ? "☀\uFE0E" : "☾"
+                        readonly property string framework:
+                            surface.current?.framework ?? surface.selectedFramework
+                        readonly property bool canSleep: framework === "basalt" &&
+                            surface.source.phase === "ready"
+                        filled: enabled
+                        iconSource: "icons/unload.svg"
                         font.pointSize: 11
-                        Accessible.name: sleeping ? "唤醒模型" : "睡眠模型"
-                        Basic.ToolTip.visible: hovered && !gearMenu.visible && !advanced.visible
+                        Accessible.name: sleeping ? "唤醒模型" : "休眠并释放显存内存"
+                        Basic.ToolTip.visible: hovered && !sleepMenu.visible
                         Basic.ToolTip.delay: 800
                         Basic.ToolTip.text: sleeping ?
-                            (surface.selectedFramework === "basalt" ?
-                                "唤醒 · 从内存检查点恢复显存" : "唤醒 · 重新加载模型并恢复显存") :
-                            "睡眠 · 释放显存，服务与会话保持存活"
+                            (surface.current?.sleepKind === "checkpoint" ?
+                                "唤醒 · 从内存恢复（秒级）" : "唤醒 · 重新加载模型") :
+                            (framework === "basalt" ?
+                                "休眠 · 释放显存与内存；右键可选睡眠（显存转入内存）" :
+                                "休眠 · 释放显存与内存，服务保持存活")
                         enabled: surface.source.ready && !surface.source.changing &&
                             ["ready", "asleep"].includes(surface.source.phase)
-                        onClicked: surface.source.submit(sleeping ? "wake" : "sleep")
+                        onClicked: surface.source.submit(sleeping ? "wake" : "unload")
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: if (sleepButton.enabled) sleepMenu.showAt(sleepButton)
+                        }
+                        Keys.onMenuPressed: if (sleepButton.enabled) sleepMenu.showAt(sleepButton)
+                        GearMenu {
+                            id: sleepMenu
+                            objectName: "sleepMenu"
+                            GearItem {
+                                objectName: "sleepCheckpoint"
+                                iconSource: "icons/sleep.svg"
+                                text: "睡眠 · 显存转入内存"
+                                enabled: sleepButton.canSleep
+                                onTriggered: surface.source.submit("sleep")
+                            }
+                        }
                     }
                     PetButton {
                         objectName: "power"
-                        text: "⏻"
-                        font.pointSize: 12
+                        filled: enabled
+                        iconSource: "icons/power.svg"
+                        font.pointSize: 11
                         Accessible.name: surface.running ? "停止" : "启动"
                         enabled: surface.source.ready && (surface.running ||
                             (!surface.source.changing && ["stopped","failed"].includes(surface.source.phase)))
@@ -309,8 +379,11 @@ Item {
                     PetButton {
                         id: gear
                         objectName: "more"
-                        text: "⚙"
-                        font.pointSize: 10.8
+                        // The settings menu is catalog-driven: solid while the
+                        // backend is connected, hollow while offline.
+                        filled: surface.source.ready
+                        iconSource: "icons/settings.svg"
+                        font.pointSize: 11
                         Accessible.name: "设置与上下文"
                         Basic.ToolTip.visible: hovered && !gearMenu.visible && !advanced.visible
                         Basic.ToolTip.delay: 800

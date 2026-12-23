@@ -55,20 +55,52 @@ TestCase {
     function test_sleep_button() {
         const button = findChild(surface, "sleep")
         verify(button !== null)
-        backend.receive({schema:2,epoch:"one",seq:1,revision:7,catalogVersion:"c",phase:"ready"})
+        const item = findChild(surface, "sleepCheckpoint")
+        verify(item !== null)
+        const menu = findChild(surface, "sleepMenu")
+        verify(menu !== null)
+        // Basalt ready: left click unloads the engine; the checkpoint item is offered.
+        backend.receive({schema:2,epoch:"one",seq:1,revision:7,catalogVersion:"c",phase:"ready",
+            running:{framework:"basalt",alias:"m",model:"m",maxContext:262144,context:"1M"}})
         verify(button.enabled)
-        compare(button.text,"☾")
+        verify(button.iconSource.toString().endsWith("unload.svg"))
+        verify(item.iconSource.toString().endsWith("sleep.svg"))
+        compare(button.filled,true)
+        compare(item.enabled,true)
+        compare(findChild(surface,"more").filled,true)
         mouseClick(button)
         compare(requests.length,1)
-        compare(requests[0].command,"sleep")
-        backend.receive({schema:2,epoch:"one",seq:2,revision:8,catalogVersion:"c",phase:"asleep"})
+        compare(requests[0].command,"unload")
+        // Right click opens the menu; closing it leaves the button clickable.
+        mouseClick(button,button.width/2,button.height/2,Qt.RightButton)
+        verify(menu.visible)
+        menu.close()
+        // Strata has no checkpoint sleep: the menu item stays greyed out.
+        backend.receive({schema:2,epoch:"one",seq:2,revision:8,catalogVersion:"c",phase:"ready",
+            running:{framework:"strata",alias:"m",model:"m",maxContext:262144,context:"512K"}})
+        compare(item.enabled,false)
+        // Sleeping: left click wakes; the release item is greyed out.
+        backend.receive({schema:2,epoch:"one",seq:3,revision:9,catalogVersion:"c",phase:"asleep",
+            running:{framework:"basalt",alias:"m",model:"m",maxContext:262144,context:"1M",sleepKind:"checkpoint"}})
         verify(button.enabled)
-        compare(button.text,"☀\uFE0E")
+        compare(item.enabled,false)
+        verify(surface.statusLine(true).includes("已睡眠"))
         mouseClick(button)
         compare(requests.length,2)
         compare(requests[1].command,"wake")
-        backend.receive({schema:2,epoch:"one",seq:3,revision:9,catalogVersion:"c",phase:"stopped"})
+        // While the engine restores, the status text tracks the waking phase.
+        backend.receive({schema:2,epoch:"one",seq:4,revision:10,catalogVersion:"c",phase:"waking",
+            running:{framework:"basalt",alias:"m",model:"m",maxContext:262144,context:"1M"}})
+        verify(surface.statusLine(true).includes("唤醒中"))
+        pet.snapshot = {phase:"waking"}
+        compare(pet.action,"a")
+        // A process-level release reads hibernate, not sleep.
+        backend.receive({schema:2,epoch:"one",seq:5,revision:11,catalogVersion:"c",phase:"asleep",
+            running:{framework:"strata",alias:"m",model:"m",maxContext:262144,context:"512K",sleepKind:"process"}})
+        verify(surface.statusLine(true).includes("已休眠"))
+        backend.receive({schema:2,epoch:"one",seq:6,revision:12,catalogVersion:"c",phase:"stopped"})
         compare(button.enabled,false)
+        compare(button.filled,false)
         requests = []
     }
     function test_sleep_phase() {
@@ -80,8 +112,10 @@ TestCase {
         compare(pet.action,"w")
     }
     function test_status() {
-        backend.receive({schema:2,epoch:"one",seq:4,revision:5,catalogVersion:"c",phase:"stopped"})
-        backend.receive({schema:2,epoch:"one",seq:3,revision:2,catalogVersion:"c",phase:"failed"})
+        // Seqs stay above test_sleep_button's so the guard semantics under test
+        // (a lower seq is ignored) still hold on the shared backend.
+        backend.receive({schema:2,epoch:"one",seq:10,revision:5,catalogVersion:"c",phase:"stopped"})
+        backend.receive({schema:2,epoch:"one",seq:9,revision:2,catalogVersion:"c",phase:"failed"})
         compare(backend.phase,"stopped")
         compare(requests.length,0)
         backend.submit("use","context","256K",true,false)
