@@ -360,6 +360,11 @@ impl Supervisor for Systemd {
 }
 
 struct Controller<M> {
+    // A confirmed release keeps reporting its in-flight phase until observe sees
+    // the engine released: basalt's health keeps loaded=true for a few seconds
+    // while the engine tears down, which would flash "ready" between the click
+    // and the settled asleep state.
+    hold: Option<(String, Instant)>,
     manager: M,
     p: Paths,
     cfg: Config,
@@ -379,6 +384,19 @@ impl<M: Supervisor> Controller<M> {
         save(&self.p.control(), &next).context("STATE_IO")?;
         self.state = next;
         Ok(())
+    }
+
+    // A wake returns before the engine raises its loading flag; without this the
+    // next observation could flash "asleep" between the wake and the load starting.
+    fn settled(&self, o: &Observed) -> Observed {
+        if let Some((phase, until)) = &self.hold {
+            if Instant::now() < *until && o.phase == "ready" {
+                let mut o = o.clone();
+                o.phase = phase.clone();
+                return o;
+            }
+        }
+        o.clone()
     }
 
     fn publish(&mut self, o: &Observed) -> Result<()> {
@@ -437,6 +455,8 @@ impl<M: Supervisor> Controller<M> {
 
     fn submit(&mut self, r: Request, o: &Observed) -> Result<Value> {
         ensure!(valid_id(&r.request_id), "INVALID_REQUEST");
+        // A new operation supersedes any held in-flight phase.
+        self.hold = None;
         // Owned snapshot: submit() may publish mid-arm (the waking pre-publish),
         // which needs &mut self while the arms read state.
         let s = self.state.clone();
@@ -512,7 +532,23 @@ impl<M: Supervisor> Controller<M> {
                         }
                         let run = o.unit.invocation.clone();
                         let plan = Plan::active(&self.p)?;
+                        // Announce the in-flight release so the UI shows the
+                        // transition now, instead of flashing a wrong state later.
+                        let mut in_flight = o.clone();
+                        in_flight.phase = if r.command == "sleep" {
+                            "sleeping"
+                        } else {
+                            "hibernating"
+                        }
+                        .into();
+                        in_flight.degraded.clear();
+                        let in_flight_phase = in_flight.phase.clone();
+                        self.publish(&in_flight)?;
                         status = self.manager.engine_action(&plan, &run, &r.command)?;
+                        if status == "applied" {
+                            self.hold =
+                                Some((in_flight_phase, Instant::now() + Duration::from_secs(10)));
+                        }
                     }
                 } else if o.phase == "ready" {
                     status = "unchanged";
@@ -559,6 +595,10 @@ impl<M: Supervisor> Controller<M> {
                     ensure!(o.owner != "external", "PORT_CONFLICT");
                     let run = o.unit.invocation.clone();
                     let plan = Plan::active(&self.p)?;
+                    let mut in_flight = o.clone();
+                    in_flight.phase = "waking".into();
+                    in_flight.degraded.clear();
+                    self.publish(&in_flight)?;
                     status = self.manager.engine_action(&plan, &run, "wake")?;
                 } else if cmd == "on" && o.phase == "waking" {
                     status = "unchanged"; // restore already in flight
@@ -752,11 +792,13 @@ impl<M: Supervisor> Controller<M> {
         let mut recovery_id = self.state.active().map(|e| e.request.request_id.clone());
         let mut pending: Option<(Request, oneshot::Sender<Value>)> = None;
         loop {
-            let o = self.manager.observe(&self.p, &self.cfg, &self.state);
+            let o = self.settled(&self.manager.observe(&self.p, &self.cfg, &self.state));
             self.publish(&o)?;
             if let Some((r, tx)) = pending.take() {
                 let response = self.submit(r, &o).unwrap_or_else(|e| error(&e.to_string()));
-                self.publish(&o)?;
+                // The observation predates the operation; settle it again so a
+                // hold set during the call is not leaked as a raw phase.
+                self.publish(&self.settled(&o))?;
                 let _ = tx.send(response);
             }
             let revision = self.state.revision;
@@ -771,7 +813,7 @@ impl<M: Supervisor> Controller<M> {
                 recovery_id = None;
             }
             if self.state.revision != revision {
-                self.publish(&o)?;
+                self.publish(&self.settled(&o))?;
             }
             let delay = if self.state.active().is_some() {
                 350
@@ -825,6 +867,7 @@ pub fn worker(
         last_identity: String::new(),
         gpu_at: Instant::now() - Duration::from_secs(10),
         gpus: Value::Null,
+        hold: None,
     };
     controller.run(rx)
 }

@@ -112,7 +112,7 @@ fn icon_name(state: &str, sleep_kind: &str) -> &'static str {
                 "hibernate"
             }
         }
-        "starting" | "stopping" | "waking" => "starting",
+        "starting" | "stopping" | "waking" | "sleeping" | "hibernating" => "starting",
         "busy" => "busy",
         _ => "stopped",
     }

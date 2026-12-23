@@ -48,6 +48,7 @@ fn controller(root: &std::path::Path) -> Result<Controller<Simulation>> {
     let (snapshot, _) = watch::channel(String::new());
     Ok(Controller {
         manager: Simulation::default(),
+
         p,
         cfg,
         state,
@@ -62,6 +63,7 @@ fn controller(root: &std::path::Path) -> Result<Controller<Simulation>> {
         last_identity: String::new(),
         gpu_at: Instant::now(),
         gpus: Value::Null,
+        hold: None,
     })
 }
 
@@ -767,5 +769,39 @@ fn a_rebuilt_engine_binary_does_not_block_verify() -> Result<()> {
     // The sanity checks stay: a missing program still fails verification.
     fs::remove_file(&program)?;
     assert!(plan.verify().is_err());
+    Ok(())
+}
+
+#[test]
+fn control_ops_publish_in_flight_phases() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut ctl = controller(tmp.path())?;
+    ctl.start_basalt()?;
+    let rx = ctl.snapshot.subscribe();
+    let phase = |rx: &watch::Receiver<String>| -> String {
+        serde_json::from_str::<Value>(rx.borrow().as_str()).unwrap()["phase"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    ctl.submit(ctl.request("sleep"), &ctl.observed())?;
+    assert_eq!(phase(&rx), "sleeping");
+    ctl.submit(ctl.request("wake"), &ctl.observed())?;
+    assert_eq!(phase(&rx), "waking");
+    // The hold keeps a tearing-down engine reporting its in-flight phase.
+    ctl.hold = Some((
+        "hibernating".into(),
+        Instant::now() + Duration::from_secs(5),
+    ));
+    let ready = Observed {
+        phase: "ready".into(),
+        ..Default::default()
+    };
+    assert_eq!(ctl.settled(&ready).phase, "hibernating");
+    let asleep = Observed {
+        phase: "asleep".into(),
+        ..Default::default()
+    };
+    assert_eq!(ctl.settled(&asleep).phase, "asleep");
     Ok(())
 }

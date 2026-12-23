@@ -69,7 +69,7 @@ Item {
             if (snapshot.busy === true) {
                 const dec = metrics?.decodeTokS
                 const pre = metrics?.prefillTokS
-                return dot + "解码 " + (Number.isFinite(dec) ? Math.round(dec*10)/10 : "—") +
+                return dot + "解码 " + (Number.isFinite(dec) ? Math.round(dec) : "—") +
                     " · 预填 " + (Number.isFinite(pre) ? Math.round(pre) : "—") + " tok/s"
             }
             return dot + (snapshot.busy === false ? "空闲" : "运行中") + " · GPU " + utilization +
@@ -78,13 +78,15 @@ Item {
         if (phase === "starting") return '<font color="#ffd76e">●</font> 唤醒中…(模型加载中, 约30秒)'
         if (phase === "waking") return '<font color="#ffd76e">●</font> 唤醒中 · 恢复显存…'
         if (phase === "stopping") return '<font color="#ffd76e">●</font> 停止中…'
+        if (phase === "sleeping") return '<font color="#ffd76e">●</font> 睡眠中…'
+        if (phase === "hibernating") return '<font color="#ffd76e">●</font> 休眠中…'
         if (phase === "asleep") {
             // Distinguish the two released states: sleep moved VRAM into memory
             // (checkpoint, seconds to restore); hibernate freed VRAM and memory
             // (engine process ended, restoring needs a reload).
             return '<font color="#99ffffff">●</font> ' + (current?.sleepKind === "checkpoint"
-                ? "已睡眠 · 显存已转入内存（秒级恢复）"
-                : "已休眠 · 显存与内存已释放（恢复需重载）")
+                ? "已睡眠 · 显存已转入内存"
+                : "已休眠 · 显存与内存已释放")
         }
         if (phase === "failed" || phase === "unhealthy") return '<font color="#ff8faf">●</font> 出错了(⚙看日志)'
         if (phase === "stopped") return '<font color="#99ffffff">●</font> 已休息'
@@ -309,9 +311,9 @@ Item {
                     elide: Text.ElideRight
                     anchors.left: parent.left
                     anchors.right: btnPair.left
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: 2
                     anchors.verticalCenter: parent.verticalCenter
-                    horizontalAlignment: Text.AlignHCenter
+                    horizontalAlignment: Text.AlignLeft
                     font.pointSize: 8
                     style: Text.Raised
                     styleColor: Qt.rgba(0,0,0,0.55)
@@ -338,9 +340,9 @@ Item {
                         Basic.ToolTip.delay: 800
                         Basic.ToolTip.text: sleeping ?
                             (surface.current?.sleepKind === "checkpoint" ?
-                                "唤醒 · 从内存恢复（秒级）" : "唤醒 · 重新加载模型") :
+                                "唤醒 · 从内存恢复" : "唤醒 · 重新加载模型") :
                             (framework === "basalt" ?
-                                "休眠 · 释放显存与内存；右键可选睡眠（显存转入内存）" :
+                                "休眠 · 释放显存与内存；右键可选睡眠" :
                                 "休眠 · 释放显存与内存，服务保持存活")
                         enabled: surface.source.ready && !surface.source.changing &&
                             ["ready", "asleep"].includes(surface.source.phase)

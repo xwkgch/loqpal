@@ -85,7 +85,7 @@ QtObject {
             action = elapsed < 45000 ? role("start") : role("slow", Math.floor((elapsed - 45000)/8000))
             return
         }
-        if (phase === "waking") {
+        if (phase === "waking" || phase === "sleeping" || phase === "hibernating") {
             action = elapsed < 45000 ? role("start") : role("slow", Math.floor((elapsed - 45000)/8000))
             return
         }
