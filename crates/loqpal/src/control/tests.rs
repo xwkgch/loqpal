@@ -612,3 +612,31 @@ fn observed_model_is_never_filled_from_the_selection_on_mismatch() -> Result<()>
     assert_ne!(plan.token(), token);
     Ok(())
 }
+
+#[test]
+fn a_rebuilt_engine_binary_does_not_block_verify() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut ctl = controller(tmp.path())?;
+    let program = tmp.path().join("engine");
+    fs::write(&program, b"first build")?;
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o755),
+    )?;
+    for f in &mut ctl.cfg.reg.frameworks {
+        if f.id == "basalt" {
+            f.executable = program.display().to_string();
+        }
+    }
+    let plan = Plan::build(&ctl.p, &ctl.cfg, &ctl.state.selected)?;
+    plan.verify()?;
+    // A rebuild replaces the binary: different bytes, size and mtime.
+    fs::write(&program, b"a different, longer build")?;
+    plan.verify()?;
+    let rebuilt = Plan::build(&ctl.p, &ctl.cfg, &ctl.state.selected)?;
+    assert_ne!(rebuilt.token(), plan.token());
+    // The sanity checks stay: a missing program still fails verification.
+    fs::remove_file(&program)?;
+    assert!(plan.verify().is_err());
+    Ok(())
+}

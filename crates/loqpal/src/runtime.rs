@@ -320,7 +320,10 @@ impl Plan {
     }
     pub fn verify(&self) -> Result<()> {
         self.settings.validate()?;
-        ensure!(self.stamps == self.fingerprints()?, "INPUT_CHANGED");
+        // Inputs must exist and the program must be executable; their stamps are no
+        // longer compared, so rebuilding the engine never blocks a start. A restart
+        // runs whatever is on disk now.
+        self.fingerprints()?;
         self.api_key()?;
         fs::File::open(&self.input)?;
         core::validate_args(&self.adapter, &self.args)?;
@@ -536,6 +539,18 @@ impl Plan {
         let dir = run_dir(p, &run)?;
         let begin = Instant::now();
         while begin.elapsed() < Duration::from_secs(self.settings.server.ready_timeout_s) {
+            // The process that should become the server is gone (a launch that died
+            // before exec, an engine that crashed while loading): waiting cannot make
+            // it ready, so fail now and let systemd's restart policy retry instead of
+            // holding this start job for the whole ready timeout.
+            if let Ok(u) = Unit::read(UNIT) {
+                ensure!(u.invocation == run, "OWNER_CHANGED");
+                let gone = u.main_pid > 0 && !Path::new(&format!("/proc/{}", u.main_pid)).exists();
+                let never_started = u.main_pid == 0 && begin.elapsed() > Duration::from_secs(5);
+                if gone || never_started {
+                    bail!("LAUNCH_FAILED");
+                }
+            }
             if read::<String>(&dir.join("launch.json")).ok().as_deref()
                 == Some(self.token().as_str())
             {
