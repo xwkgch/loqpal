@@ -163,6 +163,9 @@ pub enum HealthReport {
     /// The server is alive but the model let its VRAM go: a Basalt driver checkpoint
     /// ("checkpoint") or a stopped engine process ("process"), Strata's unload.
     Asleep(Value),
+    /// A load or restore is in flight (Basalt reports loading=true while it reloads
+    /// or wakes the model); the unit's own boot is "starting" instead.
+    Loading(Value),
 }
 
 fn stamp(path: &str) -> Result<String> {
@@ -496,6 +499,11 @@ impl Plan {
         if health["status"] == "ok" && health["loaded"] == false && health["loading"] != true {
             return Ok(HealthReport::Asleep(self.sleeping(&health, "process")?));
         }
+        // A load in flight: basalt reports loading=true while it (re)loads or wakes
+        // the model, e.g. an idle-sleep model answering an incoming request.
+        if health["status"] == "ok" && health["loading"] == true {
+            return Ok(HealthReport::Loading(self.sleeping(&health, "loading")?));
+        }
         match self.report(&health)? {
             // Basalt keeps /health loaded while the driver checkpoint holds the model
             // asleep; only its /v1/models row carries the flag (and the unloaded status
@@ -642,6 +650,7 @@ impl Plan {
             // A released model is not a wrong model: report it distinctly so a failed
             // proxy start says "wake the model", not "the instance is wrong".
             HealthReport::Asleep(_) => bail!("MODEL_ASLEEP"),
+            HealthReport::Loading(_) => bail!("LOADING"),
             HealthReport::Mismatch(_) => bail!("MODEL_MISMATCH"),
         }
         let v: Value = serde_json::from_str(&self.get(run, "/v1/models", true)?)?;

@@ -63,11 +63,13 @@ impl Service {
 }
 
 /// Bundled frosted flat icons (tray-design), decoded once to ARGB32 for SNI.
-const TRAY_ICONS: [(&str, &[u8]); 4] = [
+const TRAY_ICONS: [(&str, &[u8]); 6] = [
     ("stopped", include_bytes!("../tray/stopped.png")),
     ("starting", include_bytes!("../tray/starting.png")),
     ("idle", include_bytes!("../tray/idle.png")),
     ("busy", include_bytes!("../tray/busy.png")),
+    ("asleep", include_bytes!("../tray/asleep.png")),
+    ("hibernate", include_bytes!("../tray/hibernate.png")),
 ];
 
 static TRAY_ICON_CACHE: std::sync::OnceLock<Vec<ksni::Icon>> = std::sync::OnceLock::new();
@@ -98,13 +100,26 @@ fn tray_icons() -> &'static [ksni::Icon] {
     })
 }
 
-fn icon_for(state: &str) -> Vec<ksni::Icon> {
-    let name = match state {
-        "ready" | "asleep" => "idle",
-        "starting" | "stopping" => "starting",
+fn icon_name(state: &str, sleep_kind: &str) -> &'static str {
+    match state {
+        "ready" => "idle",
+        // Sleep moved VRAM into memory (checkpoint); hibernate freed VRAM and
+        // memory entirely (engine process ended).
+        "asleep" => {
+            if sleep_kind == "checkpoint" {
+                "asleep"
+            } else {
+                "hibernate"
+            }
+        }
+        "starting" | "stopping" | "waking" => "starting",
         "busy" => "busy",
         _ => "stopped",
-    };
+    }
+}
+
+fn icon_for(state: &str, sleep_kind: &str) -> Vec<ksni::Icon> {
+    let name = icon_name(state, sleep_kind);
     let idx = TRAY_ICONS.iter().position(|(n, _)| *n == name).unwrap_or(0);
     vec![tray_icons()[idx].clone()]
 }
@@ -113,6 +128,7 @@ struct Tray {
     tx: Sender,
     phase: String,
     busy: bool,
+    sleep_kind: String,
     revision: u64,
 }
 impl ksni::Tray for Tray {
@@ -128,10 +144,14 @@ impl ksni::Tray for Tray {
         String::new()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        icon_for(if self.busy { "busy" } else { &self.phase })
+        icon_for(
+            if self.busy { "busy" } else { &self.phase },
+            &self.sleep_kind,
+        )
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         let phase = self.phase.clone();
+        let sleep_kind = self.sleep_kind.clone();
         let rev = self.revision;
         let command = match phase.as_str() {
             "ready" | "unhealthy" | "starting" => "off",
@@ -148,7 +168,15 @@ impl ksni::Tray for Tray {
             ksni::menu::StandardItem::<Self> {
                 label: match command {
                     "off" => "停止推理".into(),
-                    "wake" => "唤醒模型".into(),
+                    // Name the restore path: memory checkpoint reloads in seconds,
+                    // a released engine process needs a full reload.
+                    "wake" => {
+                        if sleep_kind == "checkpoint" {
+                            "唤醒模型 · 从内存恢复".into()
+                        } else {
+                            "唤醒模型 · 重新加载".into()
+                        }
+                    }
                     _ => "启动推理".into(),
                 },
                 enabled: !matches!(phase.as_str(), "unknown" | "stopping" | "conflict"),
@@ -182,6 +210,7 @@ async fn tray(tx: Sender, mut snapshots: watch::Receiver<String>) {
             tx: tx.clone(),
             phase: "unknown".into(),
             busy: false,
+            sleep_kind: String::new(),
             revision: 0,
         })
         .spawn()
@@ -195,11 +224,16 @@ async fn tray(tx: Sender, mut snapshots: watch::Receiver<String>) {
         let snap: Value = serde_json::from_str(&snapshots.borrow()).unwrap_or_default();
         let phase = snap["phase"].as_str().unwrap_or("unknown").to_owned();
         let busy = snap["busy"].as_bool().unwrap_or(false);
+        let sleep_kind = snap["running"]["sleepKind"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
         let rev = snap["revision"].as_u64().unwrap_or(0);
         handle
             .update(move |t| {
                 t.phase = phase;
                 t.busy = busy;
+                t.sleep_kind = sleep_kind;
                 t.revision = rev;
             })
             .await;
@@ -312,4 +346,29 @@ pub async fn channel_pair(
         .build()
         .await?;
     Ok((server, client))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tray_icon_names_track_sleep_and_hibernate() {
+        assert_eq!(icon_name("ready", ""), "idle");
+        assert_eq!(icon_name("asleep", "checkpoint"), "asleep");
+        assert_eq!(icon_name("asleep", "process"), "hibernate");
+        assert_eq!(icon_name("asleep", ""), "hibernate");
+        assert_eq!(icon_name("waking", ""), "starting");
+        assert_eq!(icon_name("starting", ""), "starting");
+        assert_eq!(icon_name("busy", ""), "busy");
+        assert_eq!(icon_name("stopped", ""), "stopped");
+        assert_eq!(icon_name("unknown", ""), "stopped");
+        for name in [
+            icon_name("ready", ""),
+            icon_name("asleep", "checkpoint"),
+            icon_name("asleep", "process"),
+            icon_name("waking", ""),
+        ] {
+            assert!(TRAY_ICONS.iter().any(|(n, _)| *n == name), "{name}");
+        }
+    }
 }

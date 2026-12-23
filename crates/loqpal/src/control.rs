@@ -121,7 +121,7 @@ fn error(code: &str) -> Value {
     json!({"ok":false,"status":"failed","code":code})
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Observed {
     unit: Unit,
     phase: String,
@@ -191,18 +191,26 @@ fn observe(p: &Paths, c: &Config, s: &State) -> Observed {
                     o.running = actual;
                     o.degraded.push("MODEL_MISMATCH".into());
                 }
+                Ok(HealthReport::Loading(running)) => {
+                    o.phase = "waking".into();
+                    o.running = running;
+                    if let Ok(m) = a.stats(&u.invocation) {
+                        o.metrics = m;
+                        o.sampled = Some(wall_ms());
+                        o.sampled_uptime = uptime_ms().ok();
+                    }
+                    if !Unit::read(UNIT).is_ok_and(|x| x.same(&u.invocation)) {
+                        o.phase = "unknown".into();
+                        o.running = Value::Null;
+                        o.metrics = Metrics::default();
+                    }
+                }
                 Ok(HealthReport::Asleep(running)) => {
                     o.phase = "asleep".into();
                     o.running = running;
                     // A released model runs nothing and its engine answers no requests:
                     // report idle activity instead of scraping Prometheus, whose counters
-                    // describe the (stopped or checkpointed) engine process. Known limit:
-                    // a strata model caught mid lazy-load (a request re-triggered the
-                    // engine after an unload) also reads loaded=false here, so the phase
-                    // says asleep for the seconds of that load; strata exposes no loading
-                    // flag on the endpoints loqpal probes. Gating stays safe: releasing is
-                    // a no-op while asleep and a switch or restart stops the unit like
-                    // `off` would.
+                    // describe the (stopped or checkpointed) engine process.
                     o.metrics = Metrics {
                         running_requests: Some(0),
                         queued_requests: Some(0),
@@ -210,6 +218,19 @@ fn observe(p: &Paths, c: &Config, s: &State) -> Observed {
                     };
                     o.sampled = Some(wall_ms());
                     o.sampled_uptime = uptime_ms().ok();
+                    // Strata exposes no loading flag: queued or running activity while
+                    // the engine reads unloaded means a request-triggered lazy load is
+                    // in flight — report waking instead of asleep.
+                    if a.adapter == "strata-v1" {
+                        if let Ok(m) = a.stats(&u.invocation) {
+                            let active =
+                                m.running_requests.unwrap_or(0) + m.queued_requests.unwrap_or(0);
+                            if active > 0 {
+                                o.phase = "waking".into();
+                                o.metrics = m;
+                            }
+                        }
+                    }
                     if !Unit::read(UNIT).is_ok_and(|x| x.same(&u.invocation)) {
                         o.phase = "unknown".into();
                         o.running = Value::Null;
@@ -416,7 +437,9 @@ impl<M: Supervisor> Controller<M> {
 
     fn submit(&mut self, r: Request, o: &Observed) -> Result<Value> {
         ensure!(valid_id(&r.request_id), "INVALID_REQUEST");
-        let s = &self.state;
+        // Owned snapshot: submit() may publish mid-arm (the waking pre-publish),
+        // which needs &mut self while the arms read state.
+        let s = self.state.clone();
         if let Some(e) = s
             .entries
             .iter()
@@ -493,10 +516,19 @@ impl<M: Supervisor> Controller<M> {
                     }
                 } else if o.phase == "ready" {
                     status = "unchanged";
+                } else if o.phase == "waking" {
+                    status = "unchanged"; // a restore is already in flight
                 } else {
                     ensure!(o.phase == "asleep", "INVALID_STATE");
                     let run = o.unit.invocation.clone();
                     let plan = Plan::active(&self.p)?;
+                    // The restore call blocks until the engine is ready; publish the
+                    // waking phase first so frontend text tracks the restore instead of
+                    // freezing on "asleep" for its duration.
+                    let mut waking = o.clone();
+                    waking.phase = "waking".into();
+                    waking.degraded.clear();
+                    self.publish(&waking)?;
                     status = self.manager.engine_action(&plan, &run, &r.command)?;
                 }
             }
@@ -528,6 +560,8 @@ impl<M: Supervisor> Controller<M> {
                     let run = o.unit.invocation.clone();
                     let plan = Plan::active(&self.p)?;
                     status = self.manager.engine_action(&plan, &run, "wake")?;
+                } else if cmd == "on" && o.phase == "waking" {
+                    status = "unchanged"; // restore already in flight
                 } else {
                     ensure!(o.owner != "external", "PORT_CONFLICT");
                     ensure!(
